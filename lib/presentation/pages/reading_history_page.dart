@@ -356,33 +356,31 @@ class _ReadingHistoryPageState extends State<ReadingHistoryPage> {
             ),
             const SizedBox(height: 8),
             Wrap(
-              spacing: 8,
-              runSpacing: 4,
+              spacing: 0,
+              runSpacing: 0,
               children: [
-                _chip('kWh', actualKwh.toStringAsFixed(1)),
-                _chip('kVAh', actualKvah.toStringAsFixed(1)),
-                _chip('MD', '${actualMd.toStringAsFixed(1)} kVA'),
+                _kvCell('kWh', actualKwh.toStringAsFixed(1)),
+                _kvCell('kVAh', actualKvah.toStringAsFixed(1)),
+                _kvCell('MD (kVA)', actualMd.toStringAsFixed(2)),
+                _kvCell('PF', (log.powerFactor > 0 ? log.powerFactor : pf).toStringAsFixed(3)),
+                _kvCell('rkVAh Lag', log.rkvarhLag.toStringAsFixed(2)),
+                _kvCell('rkVAh Lead', log.rkvarhLead.toStringAsFixed(2)),
+                _kvCell('Cur kWh', log.currentKwh?.toStringAsFixed(1) ?? '-'),
+                _kvCell('Cur kVAh', log.currentKvah?.toStringAsFixed(1) ?? '-'),
+                _kvCell('MF', '${mf}x'),
+                _kvCell('Bill (₹)', log.estimatedBill.toStringAsFixed(2)),
                 if (log.mdValues != null && log.mdValues!.length >= 4) ...[
-                  _chip('T1', log.mdValues![0].toStringAsFixed(1)),
-                  _chip('T2', log.mdValues![1].toStringAsFixed(1)),
-                  _chip('T3', log.mdValues![2].toStringAsFixed(1)),
-                  _chip('T4', log.mdValues![3].toStringAsFixed(1)),
+                  _kvCell('T1 MD', log.mdValues![0].toStringAsFixed(2)),
+                  _kvCell('T2 MD', log.mdValues![1].toStringAsFixed(2)),
+                  _kvCell('T3 MD', log.mdValues![2].toStringAsFixed(2)),
+                  _kvCell('T4 MD', log.mdValues![3].toStringAsFixed(2)),
                 ],
-                _chip('PF', (log.powerFactor > 0 ? log.powerFactor : pf).toStringAsFixed(3)),
-                _chip('MF', '${mf}x'),
-                _chip('rkVAh Lag', log.rkvarhLag.toStringAsFixed(2)),
-                _chip('rkVAh Lead', log.rkvarhLead.toStringAsFixed(2)),
-                if (log.currentKwh != null)
-                  _chip('Cur kWh', log.currentKwh!.toStringAsFixed(1)),
-                if (log.currentKvah != null)
-                  _chip('Cur kVAh', log.currentKvah!.toStringAsFixed(1)),
-                _chip('Bill', '₹${log.estimatedBill.toStringAsFixed(2)}'),
                 if (log.exportKwh != null && log.exportKwh! > 0)
-                  _chip('Export kWh', log.exportKwh!.toStringAsFixed(2)),
+                  _kvCell('Export kWh', log.exportKwh!.toStringAsFixed(2)),
                 if (log.exportKvah != null && log.exportKvah! > 0)
-                  _chip('Export kVAh', log.exportKvah!.toStringAsFixed(2)),
+                  _kvCell('Export kVAh', log.exportKvah!.toStringAsFixed(2)),
                 if (log.generationKwh != null && log.generationKwh! > 0)
-                  _chip('Gen kWh', log.generationKwh!.toStringAsFixed(2)),
+                  _kvCell('Gen kWh', log.generationKwh!.toStringAsFixed(2)),
               ],
             ),
             if (issues.isNotEmpty) ...[
@@ -484,29 +482,6 @@ class _ReadingHistoryPageState extends State<ReadingHistoryPage> {
     );
   }
 
-  Widget _chip(String label, String value) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-      decoration: BoxDecoration(
-        color: AppColors.surface2Light.withValues(alpha: 0.5),
-        borderRadius: BorderRadius.circular(6),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(
-            '$label ',
-            style: TextStyle(fontSize: 10, color: AppColors.textSecondary, fontWeight: FontWeight.w500),
-          ),
-          Text(
-            value,
-            style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600),
-          ),
-        ],
-      ),
-    );
-  }
-
   Widget _readonlyField(String label, String value) {
     return InputDecorator(
       decoration: InputDecoration(
@@ -518,6 +493,34 @@ class _ReadingHistoryPageState extends State<ReadingHistoryPage> {
       child: Text(
         value,
         style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+      ),
+    );
+  }
+
+  Widget _kvCell(String label, String value) {
+    return Container(
+      width: 110,
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+      decoration: BoxDecoration(
+        border: Border(
+          right: BorderSide(color: AppColors.surface2Light.withValues(alpha: 0.8), width: 1),
+          bottom: BorderSide(color: AppColors.surface2Light.withValues(alpha: 0.8), width: 1),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            label,
+            style: TextStyle(fontSize: 10, color: AppColors.textSecondary, fontWeight: FontWeight.w500),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            value,
+            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+          ),
+        ],
       ),
     );
   }
