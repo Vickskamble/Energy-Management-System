@@ -41,8 +41,45 @@ class OpportunityRow {
 
 class TopDay {
   final DateTime date;
+
+  /// Consumption normalised per recorded day (MF-adjusted kWh). For a
+  /// multi-day cumulative reading this is `rawKwh / spanDays`, so a 5-day
+  /// lump cannot masquerade as the single highest day.
   final double kwh;
-  const TopDay(this.date, this.kwh);
+
+  /// Number of calendar days the reading actually covers (1 = single day).
+  final int spanDays;
+
+  /// Un-normalised (MF-adjusted) kWh of the reading.
+  final double rawKwh;
+
+  const TopDay(
+    this.date,
+    this.kwh, {
+    this.spanDays = 1,
+    this.rawKwh = 0,
+  });
+
+  bool get isMultiDay => spanDays > 1;
+}
+
+/// A daily rkVAh lead/lag drift observation (over-compensation detector).
+class ReactiveDriftEvent {
+  final DateTime date;
+
+  /// Δ rkVAh Lead per calendar day (raw meter units).
+  final double leadPerDay;
+
+  /// Δ rkVAh Lag per calendar day (raw meter units).
+  final double lagPerDay;
+  final int spanDays;
+
+  const ReactiveDriftEvent({
+    required this.date,
+    required this.leadPerDay,
+    required this.lagPerDay,
+    required this.spanDays,
+  });
 }
 
 /// Single source of truth for every executive KPI and automated insight.
@@ -77,7 +114,19 @@ class EnergyIntelligence {
 
   // ── Consumption events ──────────────────────────────────────────
   final List<TopDay> topDays;
+
+  /// Every recorded day, normalised for multi-day gaps (chronological).
+  final List<TopDay> daySeries;
   final int missingDayCount;
+
+  // ── Reactive drift (over-compensation / stuck contactor) ────────
+  final double leadDriftPerDay;
+  final double lagDriftPerDay;
+  final List<ReactiveDriftEvent> driftEvents;
+
+  // ── PF penalty / loss (kVAh − kWh) ──────────────────────────────
+  final double pfLossUnits;
+  final double pfLossCost;
 
   // ── Cost ────────────────────────────────────────────────────────
   final List<CostShareRow> costShare;
@@ -92,8 +141,14 @@ class EnergyIntelligence {
   final List<OpportunityRow> opportunities;
 
   /// Thresholds used across the engine (single source of truth).
-  static const double pfLowWarn = 0.95;
+  /// kVAh billing penalises every drop below unity, so the low-PF watch
+  /// level is 0.985; the billing rebate/penalty bands stay at 0.95 / 0.90.
+  static const double pfLowWarn = 0.985;
   static const double pfLowAlert = 0.90;
+
+  /// Over-compensation trigger — Δ rkVAh Lead above this per calendar day
+  /// (raw meter units) signals a stuck capacitor contactor.
+  static const double leadDriftAlertPerDay = 5.0;
 
   EnergyIntelligence._({
     required this.logs,
@@ -111,7 +166,13 @@ class EnergyIntelligence {
     required this.billingUtilPct,
     required this.peakUtilPct,
     required this.topDays,
+    required this.daySeries,
     required this.missingDayCount,
+    required this.leadDriftPerDay,
+    required this.lagDriftPerDay,
+    required this.driftEvents,
+    required this.pfLossUnits,
+    required this.pfLossCost,
     required this.costShare,
     required this.incentivesTotal,
     required this.confidenceScore,
@@ -161,7 +222,10 @@ class EnergyIntelligence {
         ? measuredPeakMd / b.contractDemand * 100
         : 0.0;
 
-    // ── Top consumption days (actual kWh = raw × MF) ──────────────
+    // ── Day series (multi-day readings normalised) ────────────────
+    // A skipped reading day makes the next log a multi-day cumulative
+    // entry. Normalise it to a per-day average so gap days (holidays,
+    // weekends) don't own the "top energy day" charts.
     final byDay = <String, double>{};
     for (final l in logs) {
       final d = DateTime(l.loggedAt.year, l.loggedAt.month, l.loggedAt.day);
@@ -172,23 +236,93 @@ class EnergyIntelligence {
         ifAbsent: () => l.kwh * l.multiplyingFactor,
       );
     }
-    final days = byDay.entries.toList()
-      ..sort((a, x) => x.value.compareTo(a.value));
-    final topDays = days
-        .take(5)
-        .map((e) => TopDay(DateTime.parse(e.key), e.value))
-        .toList();
+    final chronological = byDay.keys.map(DateTime.parse).toList()
+      ..sort((a, x) => a.compareTo(x));
+    final daySeries = <TopDay>[];
+    for (var idx = 0; idx < chronological.length; idx++) {
+      final day = chronological[idx];
+      final raw = byDay[day.toIso8601String()] ?? 0.0;
+      final span = idx == 0
+          ? 1
+          : (day.difference(chronological[idx - 1]).inDays).clamp(1, 31);
+      daySeries.add(TopDay(
+        day,
+        span > 1 ? raw / span : raw,
+        spanDays: span,
+        rawKwh: raw,
+      ));
+    }
+    final topDays = [...daySeries]
+      ..sort((a, x) => x.kwh.compareTo(a.kwh));
+    final topDayList = topDays.take(5).toList();
 
     // Calendar gaps in the recorded window (only meaningful when a daily
     // reading model is present — at least 2 distinct days in the window).
     int missingDayCount = 0;
     if (byDay.length >= 2) {
-      final sortedDays = byDay.keys.map(DateTime.parse).toList()
-        ..sort((a, x) => a.compareTo(x));
-      final range = sortedDays.last.difference(sortedDays.first).inDays;
-      missingDayCount = range - (sortedDays.length - 1);
+      final range =
+          chronological.last.difference(chronological.first).inDays;
+      missingDayCount = range - (chronological.length - 1);
       if (missingDayCount < 0) missingDayCount = 0;
     }
+
+    // ── Reactive drift — Δ rkVAh Lead/Lag per calendar day ────────
+    // A stuck capacitor contactor shows up as rkVAh Lead climbing every
+    // day even with no load change. Consecutive cumulative readings give
+    // the raw daily drift; > 5 raw units/day raises an alert.
+    final driftEvents = <ReactiveDriftEvent>[];
+    final leadRates = <double>[];
+    final lagRates = <double>[];
+    final byDate = [...logs]
+      ..sort((a, x) => a.loggedAt.compareTo(x.loggedAt));
+    for (var idx = 1; idx < byDate.length; idx++) {
+      final prev = byDate[idx - 1];
+      final cur = byDate[idx];
+      final span = cur.loggedAt
+          .difference(prev.loggedAt)
+          .inDays
+          .clamp(1, 31);
+      final dLead = cur.rkvarhLead - prev.rkvarhLead;
+      final dLag = cur.rkvarhLag - prev.rkvarhLag;
+      // Ignore meter resets/anomalies (negative deltas) and zero baselines.
+      if (prev.rkvarhLead > 0 && dLead >= 0) {
+        final rate = dLead / span;
+        leadRates.add(rate);
+        if (rate > EnergyIntelligence.leadDriftAlertPerDay) {
+          driftEvents.add(ReactiveDriftEvent(
+            date: cur.loggedAt,
+            leadPerDay: rate,
+            lagPerDay: prev.rkvarhLag > 0 && dLag >= 0 ? dLag / span : 0,
+            spanDays: span,
+          ));
+        }
+      }
+      if (prev.rkvarhLag > 0 && dLag >= 0) {
+        lagRates.add(dLag / span);
+      }
+    }
+    double avgOf(List<double> v, {int last = 7}) {
+      if (v.isEmpty) return 0;
+      final tail = v.length > last ? v.sublist(v.length - last) : v;
+      return tail.reduce((a, x) => a + x) / tail.length;
+    }
+
+    final leadDriftPerDay = avgOf(leadRates);
+    final lagDriftPerDay = avgOf(lagRates);
+
+    // ── PF penalty / loss (billed kVAh − billed kWh) ──────────────
+    var billedKwh = 0.0;
+    var billedKvah = 0.0;
+    for (final l in logs) {
+      billedKwh += l.kwh * l.multiplyingFactor;
+      billedKvah += l.kvah * l.multiplyingFactor;
+    }
+    final pfLossUnits = (billedKvah - billedKwh).clamp(0.0, double.infinity);
+    final lossRate = b.totalUnits > 0
+        ? (b.energyCharges + b.facCharges + b.wheelingCharges) /
+            b.totalUnits
+        : 0.0;
+    final pfLossCost = pfLossUnits * lossRate;
 
     // ── Cost share (gross charges before incentives/deductions) ───
     final costShare = <CostShareRow>[
@@ -297,20 +431,56 @@ class EnergyIntelligence {
       findings.add(
         IntelligenceFinding(
           SigStatus.green,
-          'Rs. ${incentivesTotal.toStringAsFixed(0)} incentives/rebates received',
+          'Prompt Payment Discount (PPD) & rebates credited: '
+          'Rs. ${incentivesTotal.toStringAsFixed(0)}',
         ),
       );
     } else {
       findings.add(
         IntelligenceFinding(
           SigStatus.yellow,
-          'No rebates/incentives applied this period',
+          'No PPD / rebates applied this period',
+        ),
+      );
+    }
+    // PF loss = billed kVAh above the active kWh — the real cost of a PF
+    // below unity under kVAh billing (shown separately from PPD).
+    if (pfLossUnits > 0) {
+      findings.add(
+        IntelligenceFinding(
+          pfLossCost > 0 ? SigStatus.yellow : SigStatus.green,
+          'PF loss ${pfLossUnits.toStringAsFixed(1)} kVAh (kVAh − kWh)'
+          '${pfLossCost > 0 ? ' ≈ Rs. ${pfLossCost.toStringAsFixed(0)}' : ''}',
+        ),
+      );
+    }
+    if (driftEvents.isNotEmpty) {
+      findings.add(
+        IntelligenceFinding(
+          SigStatus.red,
+          'Over-compensation alert: Δ rkVAh Lead '
+          '${leadDriftPerDay.toStringAsFixed(1)} u/day '
+          '(> ${EnergyIntelligence.leadDriftAlertPerDay.toStringAsFixed(0)} u/day) — '
+          'check capacitor contactor / APFC panel',
         ),
       );
     }
 
     // ── Opportunities ─────────────────────────────────────────────
     final opportunities = <OpportunityRow>[];
+    if (driftEvents.isNotEmpty) {
+      opportunities.add(
+        OpportunityRow(
+          area: 'Reactive Drift',
+          status: SigStatus.red,
+          statusLabel: 'Alert',
+          potential: 'High',
+          note:
+              'rkVAh Lead rising ${leadDriftPerDay.toStringAsFixed(1)} u/day — '
+              'over-compensation / stuck contactor suspected',
+        ),
+      );
+    }
     if (lowPfEvents.isNotEmpty) {
       opportunities.add(
         OpportunityRow(
@@ -382,10 +552,13 @@ class EnergyIntelligence {
       );
     }
     if (topDays.length >= 2) {
-      final avgDay = totalKwh <= 0 || days.isEmpty
+      final dayValues = daySeries.map((d) => d.kwh).toList();
+      final avgDay = dayValues.isEmpty
           ? 0.0
-          : days.fold<double>(0, (s, d) => s + d.value) / days.length;
-      final minDay = days.last.value;
+          : dayValues.reduce((a, x) => a + x) / dayValues.length;
+      final minDay = dayValues.isEmpty
+          ? 0.0
+          : dayValues.reduce((a, x) => x < a ? x : a);
       final baseRatio = avgDay > 0 ? minDay / avgDay : 0.0;
       if (baseRatio < 0.5) {
         opportunities.add(
@@ -419,8 +592,8 @@ class EnergyIntelligence {
             ? 'Rs. ${incentivesTotal.toStringAsFixed(0)}'
             : 'Potential',
         note: incentivesTotal > 0
-            ? 'PF + load-factor incentives already credited'
-            : 'Verify eligibility for PF/load-factor rebates',
+            ? 'PPD & rebate credits applied'
+            : 'Verify eligibility for PPD / rebates',
       ),
     );
 
@@ -439,8 +612,14 @@ class EnergyIntelligence {
       contractDemand: b.contractDemand,
       billingUtilPct: billingUtilPct,
       peakUtilPct: peakUtilPct,
-      topDays: topDays,
+      topDays: topDayList,
+      daySeries: daySeries,
       missingDayCount: missingDayCount,
+      leadDriftPerDay: leadDriftPerDay,
+      lagDriftPerDay: lagDriftPerDay,
+      driftEvents: driftEvents,
+      pfLossUnits: pfLossUnits,
+      pfLossCost: pfLossCost,
       costShare: costShare,
       incentivesTotal: incentivesTotal,
       confidenceScore: confidenceScore,

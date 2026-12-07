@@ -73,6 +73,10 @@ class TodCalculator {
   }
 
   /// Result of the zone split: units and ₹ per zone + the net ToD charge.
+  ///
+  /// When [useFlatRates] is on, [flatRates] holds the MERC flat adjustment
+  /// (₹/unit) per zone and the charge is `units × rate` — the percentage
+  /// [zoneShares] model is only the legacy fallback.
   static TodZoneResult calculate({
     required List<EnergyLogEntity> logs,
     required Map<String, double> zoneShares,
@@ -80,10 +84,13 @@ class TodCalculator {
     bool useWinter = false,
     required double energyRatePerUnit,
     bool onKvah = true,
+    Map<String, double>? flatRates,
+    bool useFlatRates = false,
   }) {
     final shares = useWinter && winterZoneShares != null
         ? winterZoneShares
         : zoneShares;
+    final flatMode = useFlatRates && flatRates != null && flatRates.isNotEmpty;
     final zoneUnits = <String, double>{};
     for (final day in _days(logs: logs, onKvah: onKvah)) {
       for (final entry in day.zoneUnits.entries) {
@@ -96,11 +103,16 @@ class TodCalculator {
     }
     final zoneCharges = <String, double>{};
     var net = 0.0;
-    for (final entry in shares.entries) {
-      final units = zoneUnits[entry.key] ?? 0;
-      // Zone rate (₹/u) = share of the energy rate, e.g. C = −15% of EC.
-      final charge = units * entry.value * energyRatePerUnit;
-      zoneCharges[entry.key] = charge;
+    final zones = flatMode
+        ? {...shares.keys, ...flatRates.keys}.toSet()
+        : shares.keys;
+    for (final zone in zones) {
+      final units = zoneUnits[zone] ?? 0;
+      final charge = flatMode
+          ? units * (flatRates[zone] ?? 0)
+          // Zone rate (₹/u) = share of the energy rate, e.g. C = −15% of EC.
+          : units * (shares[zone] ?? 0) * energyRatePerUnit;
+      zoneCharges[zone] = charge;
       net += charge;
     }
     return TodZoneResult(

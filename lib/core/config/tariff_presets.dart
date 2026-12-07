@@ -128,9 +128,9 @@ class TariffPresets {
         return TariffPreset(
           category: category,
           version: version,
-          energyRate: version == TariffVersion.fy2526 ? 8.98 : 8.68,
-          demandRate: version == TariffVersion.fy2526 ? 549.0 : 600.0,
-          wheelingRate: version == TariffVersion.fy2526 ? 0.81 : 0.74,
+          energyRate: version == TariffVersion.fy2526 ? 8.98 : 8.44,
+          demandRate: version == TariffVersion.fy2526 ? 549.0 : 650.0,
+          wheelingRate: version == TariffVersion.fy2526 ? 0.81 : 0.81,
           dutyPercent: 0,
           defaultContractDemand: 201.0,
         );

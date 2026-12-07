@@ -50,6 +50,10 @@ class _SettingsScreenState extends State<SettingsScreen>
   final _tcsCtrl = TextEditingController();
   final _goMFixedCtrl = TextEditingController();
   final _goMTodCtrl = TextEditingController();
+  final _todACtrl = TextEditingController();
+  final _todBCtrl = TextEditingController();
+  final _todCCtrl = TextEditingController();
+  final _todDCtrl = TextEditingController();
   final _precedingCtrls = List.generate(11, (_) => TextEditingController());
   final _tariffFormKey = GlobalKey<FormState>();
 
@@ -62,6 +66,7 @@ class _SettingsScreenState extends State<SettingsScreen>
 
   bool _roundToTen = AppConstants.roundToTen;
   bool _billOnKvah = AppConstants.billOnKvah;
+  bool _flatTod = AppConstants.useFlatTodRates;
   late final TextEditingController _alertEmailCtrl;
 
   /// Live theme state — read from the inherited Theme so the switch keeps
@@ -120,6 +125,15 @@ class _SettingsScreenState extends State<SettingsScreen>
     _goMTodCtrl.text = AppConfig.goMSubsidyTod == 0
         ? ''
         : AppConfig.goMSubsidyTod.toStringAsFixed(0);
+    _flatTod = AppConfig.useFlatTodRates;
+    _todACtrl.text =
+        (AppConfig.todFlatRates['A'] ?? 0).toStringAsFixed(2);
+    _todBCtrl.text =
+        (AppConfig.todFlatRates['B'] ?? 0).toStringAsFixed(2);
+    _todCCtrl.text =
+        (AppConfig.todFlatRates['C'] ?? 0).toStringAsFixed(2);
+    _todDCtrl.text =
+        (AppConfig.todFlatRates['D'] ?? 0).toStringAsFixed(2);
     _roundToTen = AppConfig.roundToTen;
     _billOnKvah = AppConfig.billOnKvah;
     _floorCtrl.text =
@@ -194,6 +208,10 @@ class _SettingsScreenState extends State<SettingsScreen>
     _tcsCtrl.dispose();
     _goMFixedCtrl.dispose();
     _goMTodCtrl.dispose();
+    _todACtrl.dispose();
+    _todBCtrl.dispose();
+    _todCCtrl.dispose();
+    _todDCtrl.dispose();
     _mdCtrl.removeListener(_onMdChanged);
     _mdCtrl.dispose();
     for (final c in _precedingCtrls) {
@@ -510,6 +528,13 @@ class _SettingsScreenState extends State<SettingsScreen>
       AppConfig.arrearsDpcAmount = double.tryParse(_arrearsCtrl.text.trim()) ?? 0;
       AppConfig.roundToTen = _roundToTen;
       AppConfig.billOnKvah = _billOnKvah;
+      AppConfig.useFlatTodRates = _flatTod;
+      AppConfig.todFlatRates = {
+        'A': double.tryParse(_todACtrl.text.trim()) ?? 0,
+        'B': double.tryParse(_todBCtrl.text.trim()) ?? 0,
+        'C': double.tryParse(_todCCtrl.text.trim()) ?? 0,
+        'D': double.tryParse(_todDCtrl.text.trim()) ?? 0,
+      };
       AppConfig.regionSubsidyAmount =
           double.tryParse(_regionSubsidyCtrl.text.trim()) ?? 0;
       AppConfig.rebateSection106 =
@@ -568,6 +593,8 @@ class _SettingsScreenState extends State<SettingsScreen>
     AppConfig.arrearsDpcAmount = AppConstants.arrearsDpcAmount;
     AppConfig.roundToTen = AppConstants.roundToTen;
     AppConfig.billOnKvah = AppConstants.billOnKvah;
+    AppConfig.useFlatTodRates = AppConstants.useFlatTodRates;
+    AppConfig.todFlatRates = AppConstants.todFlatRates;
     AppConfig.facRatesByMonth = {};
     AppConfig.regionSubsidyAmount = 0;
     AppConfig.rebateSection106 = 0;
@@ -589,6 +616,15 @@ class _SettingsScreenState extends State<SettingsScreen>
       _goMTodCtrl.text = '';
       _roundToTen = AppConfig.roundToTen;
       _billOnKvah = AppConfig.billOnKvah;
+      _flatTod = AppConfig.useFlatTodRates;
+      _todACtrl.text =
+          (AppConfig.todFlatRates['A'] ?? 0).toStringAsFixed(2);
+      _todBCtrl.text =
+          (AppConfig.todFlatRates['B'] ?? 0).toStringAsFixed(2);
+      _todCCtrl.text =
+          (AppConfig.todFlatRates['C'] ?? 0).toStringAsFixed(2);
+      _todDCtrl.text =
+          (AppConfig.todFlatRates['D'] ?? 0).toStringAsFixed(2);
       _subsidyCtrl.text = AppConfig.subsidyPercent.toStringAsFixed(2);
       _floorCtrl.text = AppConfig.billingDemandFloorPct.toStringAsFixed(0);
       _ratchetCtrl.text =
@@ -1318,7 +1354,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                 child: _rateField(
                   _ppdCtrl,
                   'PPD (%)',
-                  'e.g. 2.0',
+                  'e.g. 1.0',
                 ),
               ),
             ],
@@ -1367,6 +1403,58 @@ class _SettingsScreenState extends State<SettingsScreen>
             onChanged: (v) => setState(() => _billOnKvah = v),
             contentPadding: EdgeInsets.zero,
           ),
+          const Divider(height: 24),
+          Text(
+            'ToD flat rates (₹/unit)',
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w700,
+              color: _isDark
+                  ? AppColors.textOnDark
+                  : AppColors.textPrimary,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            'MERC per-unit ToD adjustment. On = flat ₹/unit by zone '
+            '(A 0, B 0, C −2.11, D +2.11), Off = percentage shares.',
+            style: TextStyle(fontSize: 10, color: _dim),
+          ),
+          const SizedBox(height: 8),
+          SwitchListTile(
+            title: const Text(
+              'Use flat ToD ₹/unit rates',
+              style: TextStyle(fontSize: 14),
+            ),
+            value: _flatTod,
+            onChanged: (v) => setState(() => _flatTod = v),
+            contentPadding: EdgeInsets.zero,
+          ),
+          if (_flatTod) ...[
+            Row(
+              children: [
+                Expanded(
+                  child: _rateField(_todACtrl, 'Zone A (00–06)', '₹/unit'),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: _rateField(_todBCtrl, 'Zone B (06–09)', '₹/unit'),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Expanded(
+                  child: _rateField(_todCCtrl, 'Zone C (09–17)', '₹/unit'),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: _rateField(_todDCtrl, 'Zone D (17–24)', '₹/unit'),
+                ),
+              ],
+            ),
+          ],
           const Divider(height: 24),
           Text(
             'Subsidies & adjustments',

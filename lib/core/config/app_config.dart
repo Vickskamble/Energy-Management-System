@@ -91,9 +91,9 @@ class AppConfig {
   }
 
   /// Contract (MD) demand in kVA — the meter's sanctioned demand. The
-  /// billing demand is the max of the recorded MD and the 11-month ratchet
-  /// peak; 75% of this value is only a reference line on charts/savings
-  /// logic and is never part of the bill.
+  /// billing demand is the max of the recorded MD and the 75% floors
+  /// (contract demand and the preceding-11-month ratchet peak), per the
+  /// MSEDCL HT rule.
   static double get contractDemandKva => _contractDemandKva;
   static set contractDemandKva(double value) {
     if (value > 0) _contractDemandKva = value;
@@ -160,6 +160,18 @@ class AppConfig {
 
   /// Use winter (Oct–Mar) zone shares for the current bill month.
   static bool useWinterTod = false;
+
+  /// Flat per-unit ToD adjustment (₹/unit) per zone — used instead of the
+  /// percentage shares when [useFlatTodRates] is on.
+  static Map<String, double> _todFlatRates = AppConstants.todFlatRates;
+  static Map<String, double> get todFlatRates =>
+      Map.unmodifiable(_todFlatRates);
+  static set todFlatRates(Map<String, double> value) {
+    _todFlatRates = Map.of(value);
+  }
+
+  /// When true the flat ₹/unit ToD rates are used instead of the shares.
+  static bool useFlatTodRates = AppConstants.useFlatTodRates;
 
   /// Slot-wise ToD shares per zone (A/B/C/D) — share of the energy rate.
   static Map<String, double> get todZoneShares =>
@@ -330,6 +342,8 @@ class AppConfig {
     _todMultipliers = [1.0, 1.0, 1.0, 1.0];
     _todZoneShares = AppConstants.todZoneShares;
     _todZoneSharesWinter = AppConstants.todZoneSharesWinter;
+    _todFlatRates = AppConstants.todFlatRates;
+    useFlatTodRates = AppConstants.useFlatTodRates;
     useWinterTod = false;
     _billingDemandFloorPct = AppConstants.billingDemandFloorPercent * 100;
     _ratchetFloorPctOfRatchet =
@@ -479,6 +493,14 @@ class TariffStore {
     if (map['use_winter_tod'] is bool) {
       AppConfig.useWinterTod = map['use_winter_tod'] as bool;
     }
+    final flatRaw = map['tod_flat_rates'];
+    if (flatRaw is Map<String, Object?>) {
+      AppConfig.todFlatRates =
+          flatRaw.map((k, v) => MapEntry(k, (v as num).toDouble()));
+    }
+    if (map['use_flat_tod_rates'] is bool) {
+      AppConfig.useFlatTodRates = map['use_flat_tod_rates'] as bool;
+    }
     setDouble('billing_demand_floor_pct',
         (v) => AppConfig.billingDemandFloorPct = v);
     setDouble('ratchet_floor_pct_of_ratchet',
@@ -557,6 +579,8 @@ class TariffStore {
         'tod_multipliers': todMultipliers ?? AppConfig.todMultipliers,
         'tod_zone_shares': AppConfig.todZoneShares,
         'tod_zone_shares_winter': AppConfig.todZoneSharesWinter,
+        'tod_flat_rates': AppConfig.todFlatRates,
+        'use_flat_tod_rates': AppConfig.useFlatTodRates,
         'use_winter_tod': AppConfig.useWinterTod,
         'billing_demand_floor_pct': AppConfig.billingDemandFloorPct,
         'ratchet_floor_pct_of_ratchet': AppConfig.ratchetFloorPctOfRatchet,

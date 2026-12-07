@@ -33,6 +33,8 @@ class BillCalculator {
     List<double>? todMultipliers,
     Map<String, double>? todZoneShares,
     Map<String, double>? todZoneSharesWinter,
+    Map<String, double>? todFlatRates,
+    bool? useFlatTodRates,
     bool? useWinterTod,
     double regionSubsidy = 0,
     double rebateSection106 = 0,
@@ -66,6 +68,9 @@ class BillCalculator {
     final effectiveZoneShares = todZoneShares ?? AppConfig.todZoneShares;
     final effectiveZoneSharesWinter =
         todZoneSharesWinter ?? AppConfig.todZoneSharesWinter;
+    final effectiveFlatRates = todFlatRates ?? AppConfig.todFlatRates;
+    final effectiveUseFlatTod = useFlatTodRates ?? AppConfig.useFlatTodRates;
+    final effectiveRoundToTen = roundToTen ?? AppConfig.roundToTen;
     final effectiveUseWinterTod = useWinterTod ?? AppConfig.useWinterTod;
     if (logs.isEmpty) return _emptyBreakdown(effectiveContractDemand);
 
@@ -150,9 +155,10 @@ class BillCalculator {
       effectiveWheelingRate,
     );
 
-    // TOD charges — slot-wise engine (6-hour zones) when zone shares are
-    // configured; legacy multiplier average otherwise.
-    final bool useSlotTod = effectiveZoneShares.isNotEmpty;
+    // TOD charges — slot-wise engine (6-hour zones). Flat ₹/unit rates are
+    // the MERC default; percentage shares remain the legacy fallback.
+    final bool useSlotTod = effectiveZoneShares.isNotEmpty ||
+        (effectiveUseFlatTod && effectiveFlatRates.isNotEmpty);
     final TodZoneResult? zoneResult = useSlotTod
         ? TodCalculator.calculate(
             logs: logs,
@@ -161,6 +167,8 @@ class BillCalculator {
             zoneShares: effectiveZoneShares,
             winterZoneShares: effectiveZoneSharesWinter,
             useWinter: effectiveUseWinterTod,
+            flatRates: effectiveFlatRates,
+            useFlatRates: effectiveUseFlatTod,
           )
         : null;
     final todCharges = zoneResult?.netCharges ??
@@ -276,17 +284,24 @@ class BillCalculator {
     );
 
     // Rounding model: the bill total stays exact (matches the discom's
-    // printed total); only the payable columns floor down to ₹10.
+    // printed total); only the payable columns floor down to ₹10 (unless the
+    // user turns the "round to nearest ₹10" toggle off).
     final roundingAdjustment = 0.0;
-    final netBill = rawNet;
+    // `rawNet` already nets the Prompt Payment Discount. The paper bill's
+    // "Net Bill Amount" is stated BEFORE PPD, so expose both views:
+    //   netBill          → net amount before PPD (matches the discom bill)
+    //   payableEarly     → netBill − PPD (paid on/before the due date)
+    //   payableAfterDpc  → netBill (paid after the due date, PPD lost)
+    final netBill = rawNet + ppdRebate;
 
     final averageUnitCost = EnergyCalculator.calculateAverageUnitCost(
       netBill,
       totalUnits,
     );
 
-    // Payable amounts (₹, floored to the nearest ₹10) — the arithmetic bill
-    // stays exact; only the payable columns are rounded like the paper bill.
+    double payable(double amount) => effectiveRoundToTen
+        ? BillBreakdown.roundToTen(amount)
+        : (amount * 100).roundToDouble() / 100;
     final payableEarlyBase = netBill - ppdRebate;
     final payableAfterDpcBase = netBill;
 
@@ -327,8 +342,8 @@ class BillCalculator {
       totalExportKwh: (totalExportKwh * 100).roundToDouble() / 100,
       totalGenerationKwh:
           (totalGenerationKwh * 100).roundToDouble() / 100,
-      payableEarly: BillBreakdown.roundToTen(payableEarlyBase),
-      payableAfterDpc: BillBreakdown.roundToTen(payableAfterDpcBase),
+      payableEarly: payable(payableEarlyBase),
+      payableAfterDpc: payable(payableAfterDpcBase),
     );
   }
 
@@ -435,13 +450,13 @@ class BillCalculator {
     );
   }
 
-  /// Ratchet peak — the highest demand considered in the billing demand of
-  /// the current month. Two sources are combined:
-  ///  1. The highest monthly demand (actual kVA = MD × MF) over the trailing
-  ///     window [latest month of [logs] − [ratchetMonths] months .. latest
-  ///     month] computed from the full history ([ratchetLogs]) — once a peak
-  ///     occurs it stays in the billing demand of every following month until
-  ///     a higher one breaks it or it leaves the window.
+  /// Ratchet peak — the highest recorded demand (actual kVA = MD × MF) of
+  /// the preceding [ratchetMonths] months. Per the MSEDCL HT rule this peak
+  /// enters the billing demand at 75%, not at full value.
+  ///
+  /// Two sources are combined:
+  ///  1. The highest monthly demand over the trailing window computed from
+  ///     the full history ([ratchetLogs]).
   ///  2. User-provided preceding-11-month demands ([manualRatchetDemandKva])
   ///     entered in Settings → Billing so bills match the discom's own
   ///     ratchet even before the app has 11 months of history.
@@ -472,7 +487,10 @@ class BillCalculator {
       latestMonth.month - ratchetMonths,
       1,
     );
-    final windowEnd = DateTime(latestMonth.year, latestMonth.month + 1, 1);
+    // Preceding 11 months only — the current month's own peak is already
+    // counted as `mdRecorded`, so including it here would apply the 75%
+    // ratchet factor to the current reading as well.
+    final windowEnd = DateTime(latestMonth.year, latestMonth.month, 1);
     final monthlyMax = <int, double>{};
     for (final log in ratchetLogs) {
       if (log.loggedAt.isBefore(windowStart) ||

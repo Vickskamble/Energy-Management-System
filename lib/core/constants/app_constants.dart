@@ -7,7 +7,11 @@ class AppConstants {
   static const double multiplyingFactor = 5.0;
   static const double tariffPerUnit = 8.44;
   static const double defaultContractDemandKva = 201.00;
-  static const double pfPenaltyThreshold = 0.95;
+
+  /// Low-PF watch level used by alerts/charts. kVAh billing penalises every
+  /// drop below unity, so the UI warns from 0.985 (the billing rebate level
+  /// stays [pfRebateThreshold] = 0.95).
+  static const double pfPenaltyThreshold = 0.985;
   static const double mdWarningThresholdKva = 190.00;
   static const double mdWarningRatio = 0.9;
   static const double pfCriticalThreshold = 0.90;
@@ -20,7 +24,7 @@ class AppConstants {
   static const int ratchetWindowMonths = 11;
 
   static const double demandChargePerKva = 650.00;
-  static const double facRatePerUnit = 0.30;
+  static const double facRatePerUnit = 0.45;
   static const double wheelingChargePerUnit = 0.81;
   static const double electricityDutyPerUnit = 0.0;
   static const double taxPerUnit = 0.279;
@@ -61,7 +65,7 @@ class AppConstants {
 
   /// Prompt Payment Discount — % of the bill (energy + demand + FAC +
   /// wheeling + TOD + duty + taxes) when paid on time.
-  static const double ppdPercent = 2.0;
+  static const double ppdPercent = 1.0;
 
   /// Bulk consumption rebate — % of energy charges.
   static const double bulkRebatePercent = 0.0;
@@ -85,6 +89,17 @@ class AppConstants {
     'C': -0.25,
     'D': 0.25,
   };
+
+  /// Flat per-unit ToD adjustment (₹/unit) per MERC order — supersedes the
+  /// percentage-share model when [useFlatTodRates] is on. Zone A/B are
+  /// neutral, C gets the solar-window rebate, D the evening peak surcharge.
+  static const Map<String, double> todFlatRates = {
+    'A': 0.0,
+    'B': 0.0,
+    'C': -2.11,
+    'D': 2.11,
+  };
+  static const bool useFlatTodRates = true;
 
   /// Round the final bill to the nearest ₹10 (MSEDCL practice).
   static const bool roundToTen = true;

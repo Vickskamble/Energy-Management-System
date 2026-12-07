@@ -61,21 +61,26 @@ void main() {
     });
 
     test('suggests load smoothing when load factor is low', () {
+      // Contract-utilisation LF = current peak ÷ contract. A preceding-month
+      // ratchet can hold billing demand above the 75% floor while the current
+      // month's own peak (and hence LF) stays low.
       final breakdown = BillCalculator.calculate(
-        logs: [
-          _log(kwh: 200, kvah: 250, md: 100),
-          _log(kwh: 200, kvah: 250, md: 400),
-        ],
+        logs: [_log(kwh: 200, kvah: 250, md: 50)],
         contractDemand: 400,
+        ratchetLogs: [
+          _log(kwh: 200, kvah: 250, md: 100)
+              .copyWith(loggedAt: DateTime(2025, 12, 15)),
+        ],
       );
       final ops = SavingOpportunityGenerator.generate(breakdown);
 
       final smoothingOp = ops.where((o) => o.type == SavingType.loadSmoothing);
       expect(smoothingOp, isNotEmpty);
-      // peaks 500 & 2000 (×5 MF) → billingDemand=2000, avgDemand=1250, LF=0.625
-      // targetPeak=1250/0.85=1470.59, newBilling=max(300,1470.59)=1470.59
-      // savings = (2000-1470.59) × ₹650 = ₹344,117.65
-      expect(smoothingOp.first.monthlySavings, closeTo(344117.65, 0.01));
+      // current peak 50×5=250 → LF=250/400=0.625
+      // ratchet 100×5=500 → billing=max(250, 0.75×500)=375
+      // avg=375×0.625=234.375, targetPeak=275.74, newBilling=300 (floor)
+      // savings=(375-300)×₹650=₹48,750
+      expect(smoothingOp.first.monthlySavings, closeTo(48750, 0.01));
     });
 
     test('returns at most 3 opportunities sorted by savings', () {

@@ -13,10 +13,11 @@ class EnergyCalculator {
     return (kwh / kvah).clamp(0.000, 1.000);
   }
 
-  /// Billing demand = max(recorded MD, 11-month preceding high).
-  /// Billing demand = the largest of: recorded demand, the ratchet peak,
-  /// and the floor — never below 75% of the contract demand, and never
-  /// below 75% of the ratchet peak (official MSEDCL rule).
+  /// Billing demand = max(recorded MD × MF, 0.75 × contract demand,
+  /// 0.75 × highest billed demand of the preceding 11 months) — MSEDCL
+  /// HT rule. The recorded demand is the only component taken at full
+  /// value; the ratchet contributes at the 75% floor (using the full
+  /// ratchet peak over-bills, e.g. 198 kVA instead of 151 kVA).
   static double calculateBillingDemand(
     double mdRecorded,
     double contractDemand, {
@@ -28,7 +29,7 @@ class EnergyCalculator {
   }) {
     final floor = max(contractDemand * floorPercentOfContract,
         ratchetPeak * floorPercentOfRatchet);
-    return max(max(mdRecorded, ratchetPeak), floor).ceilToDouble();
+    return max(mdRecorded, floor).ceilToDouble();
   }
 
   /// Energy charges with slab-wise official rates. [slabs] is a list of
@@ -154,6 +155,8 @@ class EnergyCalculator {
       useWinter: AppConfig.useWinterTod,
       energyRatePerUnit: rate,
       onKvah: onKvah,
+      flatRates: AppConfig.todFlatRates,
+      useFlatRates: AppConfig.useFlatTodRates,
     );
     return units * (rate + duty + tax) + zoneResult.netCharges;
   }

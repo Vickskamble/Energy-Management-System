@@ -12,9 +12,9 @@ void main() {
         TariffCategory.htIndustrial,
         TariffVersion.fy2627,
       );
-      expect(p.energyRate, 8.68);
-      expect(p.demandRate, 600.0);
-      expect(p.wheelingRate, 0.74);
+      expect(p.energyRate, 8.44);
+      expect(p.demandRate, 650.0);
+      expect(p.wheelingRate, 0.81);
       expect(p.dutyPercent, 0); // HT exempt
       expect(p.fixedCharge, 0);
       expect(p.isSlabBased, isFalse);
@@ -203,8 +203,8 @@ void main() {
       AppConfig.roundToTen = true;
       final b = BillCalculator.calculate(logs: [log(1000, 1100, 150)]);
       expect(b.arrearsDpc, 1250);
-      expect(b.payableAfterDpc, 100040); // floor ₹10
-      expect(b.payableEarly, 98020); // floor ₹10
+      expect(b.payableAfterDpc, 109090); // floor ₹10
+      expect(b.payableEarly, 108010); // floor ₹10
     });
 
     test('kVAh toggle switches billing unit', () {

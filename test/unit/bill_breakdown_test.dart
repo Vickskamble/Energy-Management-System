@@ -41,7 +41,7 @@ void main() {
       expect(breakdown.billingDemand, 1500); // recorded 300 raw × 5 MF
       expect(breakdown.energyCharges, closeTo(10550, 0.01)); // 1250 × 8.44
       expect(breakdown.demandCharges, closeTo(975000, 0.01)); // 1500 × 650
-      expect(breakdown.facCharges, closeTo(375, 0.01)); // 1250 × 0.30
+      expect(breakdown.facCharges, closeTo(562.5, 0.01)); // 1250 × 0.45
       expect(breakdown.wheelingCharges, closeTo(1012.5, 0.01)); // 1250 × 0.81
       expect(breakdown.electricityDuty, 0); // 0.0/u — official model
       expect(breakdown.taxes, closeTo(279, 0.01)); // 1000 kWh × 0.279 per-unit
@@ -54,9 +54,11 @@ void main() {
       expect(breakdown.todZoneUnits['B'], closeTo(52.88, 0.01));
       expect(breakdown.todZoneUnits['C'], closeTo(884.0, 0.01));
       expect(breakdown.todZoneUnits['D'], closeTo(206.88, 0.01));
+      // Flat ₹/unit ToD (MERC): C −2.11, D +2.11, A/B neutral.
+      expect(breakdown.todCharges, closeTo(-1428.73, 0.5));
       expect(breakdown.lfIncentive, closeTo(158.25, 0.01));
-      expect(breakdown.payableEarly, 996190); // floor ₹10
-      expect(breakdown.payableAfterDpc, 1015920); // floor ₹10
+      expect(breakdown.payableEarly, 1025230); // floor ₹10
+      expect(breakdown.payableAfterDpc, 1035090); // floor ₹10
     });
 
     test('applies PF rebate when power factor >= threshold', () {
@@ -71,8 +73,8 @@ void main() {
       expect(breakdown.todZoneUnits['A'], closeTo(84.7, 0.01)); // 8.47%
       expect(breakdown.todZoneUnits['D'], closeTo(165.5, 0.01)); // 16.55%
       expect(breakdown.lfIncentive, closeTo(126.6, 0.01));
-      expect(breakdown.payableEarly, 935340); // floor ₹10
-      expect(breakdown.payableAfterDpc, 954830); // floor ₹10
+      expect(breakdown.payableEarly, 964130); // floor ₹10
+      expect(breakdown.payableAfterDpc, 973870); // floor ₹10
     });
 
     test('respects a custom energy rate', () {

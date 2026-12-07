@@ -60,12 +60,13 @@ void main() {
   });
 
   group('hasReactivePenaltyRisk', () {
-    test('returns true when PF < 0.95', () {
+    test('returns true when PF < 0.985', () {
       expect(CalculationEngine.hasReactivePenaltyRisk(0.85), true);
+      expect(CalculationEngine.hasReactivePenaltyRisk(0.97), true);
     });
 
-    test('returns false when PF >= 0.95', () {
-      expect(CalculationEngine.hasReactivePenaltyRisk(0.97), false);
+    test('returns false when PF >= 0.985', () {
+      expect(CalculationEngine.hasReactivePenaltyRisk(0.99), false);
     });
   });
 

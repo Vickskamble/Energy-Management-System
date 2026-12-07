@@ -626,6 +626,24 @@ class PdfReportService {
     final sorted = List<EnergyLogEntity>.from(logs)
       ..sort((a, b) => b.loggedAt.compareTo(a.loggedAt));
 
+    // Multi-day span per reading (a skipped day makes the next log cover
+    // several days — tag it so the reader knows it is cumulative).
+    final ascending = List<EnergyLogEntity>.from(logs)
+      ..sort((a, b) => a.loggedAt.compareTo(b.loggedAt));
+    final spanById = <String, int>{};
+    final lastDate = <String, DateTime>{};
+    for (final l in ascending) {
+      final prev = lastDate[l.meterName];
+      final span = prev == null
+          ? 1
+          : DateTime(l.loggedAt.year, l.loggedAt.month, l.loggedAt.day)
+              .difference(DateTime(prev.year, prev.month, prev.day))
+              .inDays
+              .clamp(1, 31);
+      spanById[l.id] = span;
+      lastDate[l.meterName] = l.loggedAt;
+    }
+
     String statusFor(EnergyLogEntity l) {
       final inverted = l.kwh > 0 && l.kvah > 0 && l.kwh > l.kvah;
       final ratio = l.kwh > 0 && l.kvah > 0 ? l.kwh / l.kvah : null;
@@ -649,16 +667,21 @@ class PdfReportService {
       ],
       data: sorted
           .map(
-            (l) => [
-              _fmtDate(l.loggedAt),
-              _meterLabel(l.meterName),
-              l.kwh.toStringAsFixed(1),
-              l.kvah.toStringAsFixed(1),
-              l.powerFactor.toStringAsFixed(3),
-              (l.mdRecorded * l.multiplyingFactor).toStringAsFixed(1),
-              l.estimatedBill.toStringAsFixed(0),
-              statusFor(l),
-            ],
+            (l) {
+              final span = spanById[l.id] ?? 1;
+              return [
+                span > 1
+                    ? '${_fmtDate(l.loggedAt)}\n($span-day cumulative)'
+                    : _fmtDate(l.loggedAt),
+                _meterLabel(l.meterName),
+                l.kwh.toStringAsFixed(1),
+                l.kvah.toStringAsFixed(1),
+                l.powerFactor.toStringAsFixed(3),
+                (l.mdRecorded * l.multiplyingFactor).toStringAsFixed(1),
+                l.estimatedBill.toStringAsFixed(0),
+                statusFor(l),
+              ];
+            },
           )
           .toList(),
       headerStyle: pw.TextStyle(
@@ -1028,7 +1051,10 @@ class PdfReportService {
                 pw.SizedBox(width: 8),
                 pw.Expanded(
                   child: pw.Text(
-                    '${t.kwh.toStringAsFixed(1)} kWh',
+                    t.isMultiDay
+                        ? '${t.rawKwh.toStringAsFixed(1)} kWh / ${t.spanDays}d '
+                            '(avg ${t.kwh.toStringAsFixed(1)}/day)'
+                        : '${t.kwh.toStringAsFixed(1)} kWh',
                     style: pw.TextStyle(fontSize: 8.5),
                   ),
                 ),
@@ -1093,21 +1119,31 @@ class PdfReportService {
       crossAxisAlignment: pw.CrossAxisAlignment.start,
       children: [
         pw.Text(
-          'Incentives Earned',
+          'Prompt Payment Discount (PPD) & Rebates',
           style: pw.TextStyle(fontSize: 12, fontWeight: pw.FontWeight.bold),
         ),
         pw.SizedBox(height: 6),
         _infoRow(
-          'Total Incentives',
+          'PPD + Rebates Total',
           i.incentivesTotal > 0
               ? 'Rs. ${i.incentivesTotal.toStringAsFixed(0)}'
               : 'None this period',
         ),
+        pw.SizedBox(height: 4),
+        _infoRow(
+          'PF Loss (kVAh − kWh)',
+          i.pfLossUnits > 0
+              ? '${i.pfLossUnits.toStringAsFixed(1)} kVAh'
+                  '${i.pfLossCost > 0 ? ' ≈ Rs. ${i.pfLossCost.toStringAsFixed(0)}' : ''}'
+              : 'Nil',
+        ),
         if (i.incentivesTotal > 0) ...[
           pw.SizedBox(height: 4),
           pw.Text(
-            'PF + load-factor incentives reduced the monthly bill by '
-            'Rs. ${i.incentivesTotal.toStringAsFixed(0)}.',
+            'PPD, GoM subsidy and other credits reduced the payable bill '
+            'by Rs. ${i.incentivesTotal.toStringAsFixed(0)}. Under kVAh '
+            'billing there is no separate PF incentive — the loss above is '
+            'billed as extra kVAh units.',
             style: pw.TextStyle(fontSize: 8, color: PdfColors.green800),
           ),
         ],
