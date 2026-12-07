@@ -368,8 +368,21 @@ class _ReadingHistoryPageState extends State<ReadingHistoryPage> {
                   _chip('T3', log.mdValues![2].toStringAsFixed(1)),
                   _chip('T4', log.mdValues![3].toStringAsFixed(1)),
                 ],
-                _chip('PF', pf.toStringAsFixed(3)),
+                _chip('PF', (log.powerFactor > 0 ? log.powerFactor : pf).toStringAsFixed(3)),
                 _chip('MF', '${mf}x'),
+                _chip('rkVAh Lag', log.rkvarhLag.toStringAsFixed(2)),
+                _chip('rkVAh Lead', log.rkvarhLead.toStringAsFixed(2)),
+                if (log.currentKwh != null)
+                  _chip('Cur kWh', log.currentKwh!.toStringAsFixed(1)),
+                if (log.currentKvah != null)
+                  _chip('Cur kVAh', log.currentKvah!.toStringAsFixed(1)),
+                _chip('Bill', '₹${log.estimatedBill.toStringAsFixed(2)}'),
+                if (log.exportKwh != null && log.exportKwh! > 0)
+                  _chip('Export kWh', log.exportKwh!.toStringAsFixed(2)),
+                if (log.exportKvah != null && log.exportKvah! > 0)
+                  _chip('Export kVAh', log.exportKvah!.toStringAsFixed(2)),
+                if (log.generationKwh != null && log.generationKwh! > 0)
+                  _chip('Gen kWh', log.generationKwh!.toStringAsFixed(2)),
               ],
             ),
             if (issues.isNotEmpty) ...[
@@ -490,6 +503,21 @@ class _ReadingHistoryPageState extends State<ReadingHistoryPage> {
             style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600),
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _readonlyField(String label, String value) {
+    return InputDecorator(
+      decoration: InputDecoration(
+        labelText: label,
+        isDense: true,
+        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+      ),
+      child: Text(
+        value,
+        style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
       ),
     );
   }
@@ -704,6 +732,68 @@ class _ReadingHistoryPageState extends State<ReadingHistoryPage> {
                       ],
                     ),
                     const SizedBox(height: 12),
+                    if (log.currentKwh != null || log.currentKvah != null)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: _readonlyField(
+                                'Cur kWh (meter)',
+                                log.currentKwh?.toStringAsFixed(2) ?? '-',
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: _readonlyField(
+                                'Cur kVAh (meter)',
+                                log.currentKvah?.toStringAsFixed(2) ?? '-',
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: _readonlyField(
+                              'Est. Bill',
+                              '₹${log.estimatedBill.toStringAsFixed(2)}',
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: _readonlyField(
+                              'MF / CD',
+                              '${log.multiplyingFactor}x / ${log.contractDemand.toStringAsFixed(0)} kVA',
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    if ((log.exportKwh ?? 0) > 0 || (log.generationKwh ?? 0) > 0)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: _readonlyField(
+                                'Export kWh',
+                                (log.exportKwh ?? 0).toStringAsFixed(2),
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: _readonlyField(
+                                'Gen kWh',
+                                (log.generationKwh ?? 0).toStringAsFixed(2),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
                     ListTile(
                       contentPadding: EdgeInsets.zero,
                       leading: const Icon(Icons.event_outlined, size: 20),

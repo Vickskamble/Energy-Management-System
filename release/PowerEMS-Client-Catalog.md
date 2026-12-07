@@ -1,7 +1,7 @@
 # PowerEMS — Energy Management System
 ### Client Product Catalog & Feature Overview
 
-**Version 1.0.0** | 5 August 2026
+**Version 1.2.5** | 14 October 2026
 
 ---
 
@@ -130,7 +130,7 @@ All platforms share the same features, data, and calculations.
 
 ## 6. Demo Credentials (for client demonstration)
 
-> Login: **gkh@ems.com** | Password: **gkh1234**
+> Login: **gkh@ems.com** | Password: **(provided separately)**
 
 ---
 
