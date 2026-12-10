@@ -1,6 +1,6 @@
 # PowerEMS — User Manual
 
-**Version:** 1.2.2
+**Version:** 1.2.5
 **App:** PowerEMS (Enterprise Energy Management System)
 **Platforms:** Web (browser), Windows desktop, Android
 **Audience:** End users (site engineers, plant managers, facility teams)

@@ -1,8 +1,8 @@
 # PowerEMS — Release Notes / Version History
 
 **Maintained by:** PowerEMS (Brilliants Automation and Software Solutions)
-**Latest version:** 1.2.2+22 (17 August 2026)
-**Last updated:** 18 August 2026
+**Latest version:** 1.2.5+25 (25 August 2026)
+**Last updated:** 10 December 2026
 
 > Changelog compiled from the release history. Dates are release dates (git history).
 > Version format: `MAJOR.MINOR.PATCH+build`. Where a version row is empty, the change
