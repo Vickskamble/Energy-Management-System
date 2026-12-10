@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:intl/intl.dart';
 import '../../core/calculation/bill_calculator.dart';
+import '../../core/calculation/reactive_summary.dart';
 
 import '../../core/config/app_config.dart';
 import '../../core/constants/app_constants.dart';
@@ -221,6 +222,8 @@ class _AnalysisContentState extends State<_AnalysisContent> {
           ],
           if (_filtered.isNotEmpty) ...[
             _buildPowerQualityTrends(),
+            const SizedBox(height: 24),
+            _buildReactiveEnergy(),
             const SizedBox(height: 24),
             _buildBillAnalysis(),
             const SizedBox(height: 24),
@@ -659,6 +662,161 @@ class _AnalysisContentState extends State<_AnalysisContent> {
       ],
     );
   }
+
+  // ── rkVAh Lead/Lag with cumulative difference ─────────────────────────
+  Widget _buildReactiveEnergy() {
+    final summary = ReactiveSummary.fromLogs(_filtered);
+    if (!summary.hasData) return const SizedBox.shrink();
+
+    final diffColor = summary.isLeading
+        ? AppColors.kpiPower
+        : summary.isLagging
+            ? AppColors.warning
+            : AppColors.success;
+    final statusText = summary.isLeading
+        ? 'Net leading — capacitor bank may be over-compensating. '
+            'Check the contactor and switching sequence.'
+        : summary.isLagging
+            ? 'Net lagging — inductive load is drawing reactive power. '
+                'Review capacitor health to avoid a PF penalty.'
+            : 'Lag and Lead registers are balanced.';
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        AppSectionHeader(
+          title: 'Reactive Energy (rkVAh)',
+          subtitle: 'Cumulative meter registers · Lag − Lead difference',
+        ),
+        const SizedBox(height: 8),
+        AppCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Wrap(
+                spacing: 10,
+                runSpacing: 10,
+                children: [
+                  _reactiveValueTile(
+                    'rkVAh Lag',
+                    summary.closingLag,
+                    AppColors.warning,
+                  ),
+                  _reactiveValueTile(
+                    'rkVAh Lead',
+                    summary.closingLead,
+                    AppColors.kpiPower,
+                  ),
+                  _reactiveValueTile(
+                    'Cumulative Difference',
+                    summary.cumulativeDifference,
+                    diffColor,
+                    signed: true,
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              Text(
+                statusText,
+                style: TextStyle(fontSize: 11.5, color: _dimText),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                'Period change (open → close): '
+                'Lag ${_signedReactive(summary.periodLag)} · '
+                'Lead ${_signedReactive(summary.periodLead)} u',
+                style: TextStyle(fontSize: 11, color: _dimText),
+              ),
+              if (summary.meters.length > 1) ...[
+                const Divider(height: 20),
+                for (final meter in summary.meters)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 3),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            meter.meterName.replaceAll(
+                              'MainFeeder',
+                              'Main Feeder',
+                            ),
+                            style: const TextStyle(fontSize: 12),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        Text(
+                          'Lag ${meter.closingLag.toStringAsFixed(2)} · '
+                          'Lead ${meter.closingLead.toStringAsFixed(2)}',
+                          style: TextStyle(fontSize: 11, color: _dimText),
+                        ),
+                        const SizedBox(width: 10),
+                        Text(
+                          _signedReactive(meter.cumulativeDifference),
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            color: meter.cumulativeDifference < -0.005
+                                ? AppColors.kpiPower
+                                : meter.cumulativeDifference > 0.005
+                                    ? AppColors.warning
+                                    : AppColors.success,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+              ],
+              const SizedBox(height: 8),
+              Text(
+                'Values are raw meter register units — multiply by the meter '
+                'MF for billed kVAh.',
+                style: TextStyle(fontSize: 10.5, color: _dimText),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _reactiveValueTile(
+    String label,
+    double value,
+    Color color, {
+    bool signed = false,
+  }) {
+    return Container(
+      constraints: const BoxConstraints(minWidth: 128),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.07),
+        border: Border.all(color: color.withValues(alpha: 0.22)),
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            label,
+            style: TextStyle(fontSize: 10.5, color: _dimText),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            signed ? _signedReactive(value) : value.toStringAsFixed(2),
+            style: TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.w800,
+              color: color,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  String _signedReactive(double value) =>
+      '${value > 0 ? '+' : ''}${value.toStringAsFixed(2)}';
 
   // ── Month-over-month comparison (Issue 5 / 4F) ────────────────────────
   Widget _buildMonthComparison() {

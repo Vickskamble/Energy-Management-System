@@ -6,6 +6,7 @@ import 'package:intl/intl.dart';
 import '../../core/config/app_config.dart';
 import '../../core/calculation/bill_breakdown.dart';
 import '../../core/calculation/bill_calculator.dart';
+import '../../core/calculation/reactive_summary.dart';
 import '../../core/calculation/savings_opportunity.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_spacing.dart';
@@ -459,6 +460,8 @@ class _ReportsContentState extends State<_ReportsContent> {
         _buildCostBreakdown(currencyFmt, breakdown),
         const SizedBox(height: AppSpacing.lg),
         _buildDemandPfAnalysis(currencyFmt, breakdown),
+        const SizedBox(height: AppSpacing.lg),
+        _buildReactiveEnergy(entityLogs),
         const SizedBox(height: AppSpacing.lg),
         _buildTodDistribution(breakdown),
       ],
@@ -1017,6 +1020,156 @@ getTooltipItem: (group, groupIndex, rod, rodIndex) {
       ),
     );
   }
+
+  /// ── Card 4: Reactive Energy (rkVAh Lead/Lag) ────────────────────
+  Widget _buildReactiveEnergy(List<EnergyLogEntity> entityLogs) {
+    final summary = ReactiveSummary.fromLogs(entityLogs);
+    if (!summary.hasData) return const SizedBox.shrink();
+
+    final dim = AppColors.dim(context);
+    final diffColor = summary.isLeading
+        ? AppColors.kpiPower
+        : summary.isLagging
+            ? AppColors.warning
+            : AppColors.success;
+    final statusText = summary.isLeading
+        ? 'Net leading — the capacitor bank may be over-compensating. '
+            'Check the contactor and switching sequence.'
+        : summary.isLagging
+            ? 'Net lagging — inductive load is drawing reactive power. '
+                'Review capacitor health to avoid a PF penalty.'
+            : 'Lag and Lead registers are balanced.';
+
+    return AppCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'Reactive Energy (rkVAh)',
+            style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            'Cumulative meter registers and their Lag − Lead difference',
+            style: TextStyle(fontSize: 12, color: dim),
+          ),
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 10,
+            runSpacing: 10,
+            children: [
+              _reactiveMetric(
+                'rkVAh Lag',
+                summary.closingLag,
+                AppColors.warning,
+              ),
+              _reactiveMetric(
+                'rkVAh Lead',
+                summary.closingLead,
+                AppColors.kpiPower,
+              ),
+              _reactiveMetric(
+                'Cumulative Difference',
+                summary.cumulativeDifference,
+                diffColor,
+                signed: true,
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Text(statusText, style: TextStyle(fontSize: 11.5, color: dim)),
+          const SizedBox(height: 8),
+          Text(
+            'Period change (open → close): '
+            'Lag ${_signedReactive(summary.periodLag)} · '
+            'Lead ${_signedReactive(summary.periodLead)} u',
+            style: TextStyle(fontSize: 11, color: dim),
+          ),
+          if (summary.meters.length > 1) ...[
+            const Divider(height: 20),
+            for (final meter in summary.meters)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 3),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        meter.meterName.replaceAll('MainFeeder', 'Main Feeder'),
+                        style: const TextStyle(fontSize: 12),
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    Text(
+                      'Lag ${meter.closingLag.toStringAsFixed(2)} · '
+                      'Lead ${meter.closingLead.toStringAsFixed(2)}',
+                      style: TextStyle(fontSize: 11, color: dim),
+                    ),
+                    const SizedBox(width: 10),
+                    Text(
+                      _signedReactive(meter.cumulativeDifference),
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: meter.cumulativeDifference < -0.005
+                            ? AppColors.kpiPower
+                            : meter.cumulativeDifference > 0.005
+                                ? AppColors.warning
+                                : AppColors.success,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+          ],
+          const SizedBox(height: 8),
+          Text(
+            'Values are raw meter register units — multiply by the meter MF '
+            'for billed kVAh.',
+            style: TextStyle(fontSize: 10.5, color: dim),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _reactiveMetric(
+    String label,
+    double value,
+    Color color, {
+    bool signed = false,
+  }) {
+    return Container(
+      constraints: const BoxConstraints(minWidth: 128),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.07),
+        border: Border.all(color: color.withValues(alpha: 0.22)),
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            label,
+            style: TextStyle(fontSize: 10.5, color: AppColors.dim(context)),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            signed ? _signedReactive(value) : value.toStringAsFixed(2),
+            style: TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.w800,
+              color: color,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  String _signedReactive(double value) =>
+      '${value > 0 ? '+' : ''}${value.toStringAsFixed(2)}';
 
   /// ── Card 4: ToD Distribution ────────────────────────────────────
   Widget _buildTodDistribution(BillBreakdown breakdown) {

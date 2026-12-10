@@ -1,10 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:intl/intl.dart';
+import '../../core/calculation/reactive_summary.dart';
 import '../../core/config/app_config.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_spacing.dart';
 import '../../core/utils/app_logger.dart';
+import '../../core/utils/export_service.dart';
+import '../../core/utils/pdf_report_service.dart';
 import '../../core/widgets/app_card.dart';
 import '../../data/models/energy_log_model.dart';
 import '../../data/repositories/energy_repository.dart';
@@ -115,12 +118,153 @@ class _ReadingHistoryPageState extends State<ReadingHistoryPage> {
 
   String _fmtDate(DateTime dt) => DateFormat('dd MMM yyyy, HH:mm').format(dt);
 
+  String _signedReactive(double value) =>
+      '${value > 0 ? '+' : ''}${value.toStringAsFixed(2)}';
+
+  Widget _reactiveSummaryBar(ReactiveSummary reactive, Color dim) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final diffColor = reactive.isLeading
+        ? AppColors.kpiPower
+        : reactive.isLagging
+            ? AppColors.warning
+            : AppColors.success;
+
+    Widget metric(String label, String value, Color color) {
+      return Text.rich(
+        TextSpan(
+          children: [
+            TextSpan(
+              text: '$label ',
+              style: TextStyle(fontSize: 11.5, color: dim),
+            ),
+            TextSpan(
+              text: value,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+                color: color,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: isDark ? AppColors.surface2Dark : AppColors.surface2Light,
+        border: Border.all(
+          color: isDark ? AppColors.borderDark : AppColors.borderLight,
+        ),
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Wrap(
+        spacing: 18,
+        runSpacing: 6,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          Text(
+            'Reactive registers',
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+              color: dim,
+            ),
+          ),
+          metric(
+            'Lag',
+            reactive.closingLag.toStringAsFixed(2),
+            AppColors.warning,
+          ),
+          metric(
+            'Lead',
+            reactive.closingLead.toStringAsFixed(2),
+            AppColors.kpiPower,
+          ),
+          metric(
+            'Lag − Lead',
+            _signedReactive(reactive.cumulativeDifference),
+            diffColor,
+          ),
+          Text(
+            reactive.statusLabel,
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w700,
+              color: diffColor,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _exportPdf() async {
+    final logs = _filtered;
+    if (logs.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('No readings to export')),
+      );
+      return;
+    }
+    try {
+      await PdfReportService.exportPdf(
+        logs: logs,
+        title: 'Reading History Report',
+        subtitle:
+            '${logs.length} reading(s)${_selectedMeter != null ? ' — $_selectedMeter' : ''}',
+        ratchetLogs: _allLogs,
+        facRate: logs.isNotEmpty
+            ? AppConfig.facRateForMonth(
+                DateFormat('yyyy-MM').format(logs.first.loggedAt),
+              )
+            : null,
+      );
+    } catch (e) {
+      AppLogger.e('PDF export failed', e);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: const Text(
+            'Could not generate the PDF report. Please try again.',
+          ),
+          backgroundColor: Colors.red.shade700,
+        ),
+      );
+    }
+  }
+
+  Future<void> _exportCsv() async {
+    final logs = _filtered;
+    if (logs.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('No readings to export')),
+      );
+      return;
+    }
+    try {
+      await ExportService().exportCsv(logs);
+    } catch (e) {
+      AppLogger.e('CSV export failed', e);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: const Text('CSV export failed. Please try again.'),
+          backgroundColor: Colors.red.shade700,
+        ),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final filtered = _filtered;
     final visible = filtered.take(_visibleCount).toList();
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final dim = isDark ? AppColors.textDarkSecondary : AppColors.textSecondary;
+    final reactive = ReactiveSummary.fromLogs(filtered);
 
     return Scaffold(
       appBar: AppBar(
@@ -129,6 +273,19 @@ class _ReadingHistoryPageState extends State<ReadingHistoryPage> {
           icon: const Icon(Icons.arrow_back_rounded),
           onPressed: () => Navigator.pop(context),
         ),
+        actions: [
+          IconButton(
+            tooltip: 'Export PDF',
+            icon: const Icon(Icons.picture_as_pdf_outlined),
+            onPressed: _exportPdf,
+          ),
+          IconButton(
+            tooltip: 'Export CSV',
+            icon: const Icon(Icons.file_download_outlined),
+            onPressed: _exportCsv,
+          ),
+          const SizedBox(width: 4),
+        ],
       ),
       body: ListView(
         padding: const EdgeInsets.all(AppSpacing.page),
@@ -174,6 +331,10 @@ class _ReadingHistoryPageState extends State<ReadingHistoryPage> {
               '${filtered.length} reading(s) — tap to edit',
               style: TextStyle(fontSize: 12, color: dim),
             ),
+            if (reactive.hasData) ...[
+              const SizedBox(height: 8),
+              _reactiveSummaryBar(reactive, dim),
+            ],
             const SizedBox(height: 8),
             AppCard(
               padding: EdgeInsets.zero,
@@ -193,6 +354,11 @@ class _ReadingHistoryPageState extends State<ReadingHistoryPage> {
                     DataColumn(label: Text('kVAh'), numeric: true),
                     DataColumn(label: Text('rkVAh Lag'), numeric: true),
                     DataColumn(label: Text('rkVAh Lead'), numeric: true),
+                    DataColumn(
+                      label: Text('Diff (Lag−Lead)'),
+                      numeric: true,
+                      tooltip: 'Cumulative reactive difference at this reading',
+                    ),
                     DataColumn(label: Text('PF'), numeric: true),
                     DataColumn(label: Text('MD'), numeric: true),
                     DataColumn(label: Text('Cur kWh'), numeric: true),
@@ -212,6 +378,19 @@ class _ReadingHistoryPageState extends State<ReadingHistoryPage> {
                           DataCell(Text((log.kvah * log.multiplyingFactor).toStringAsFixed(2))),
                           DataCell(Text(log.rkvarhLag.toStringAsFixed(2))),
                           DataCell(Text(log.rkvarhLead.toStringAsFixed(2))),
+                          DataCell(
+                            Text(
+                              _signedReactive(log.rkvarhLag - log.rkvarhLead),
+                              style: TextStyle(
+                                fontWeight: FontWeight.w600,
+                                color: log.rkvarhLag - log.rkvarhLead < -0.005
+                                    ? AppColors.kpiPower
+                                    : log.rkvarhLag - log.rkvarhLead > 0.005
+                                        ? AppColors.warning
+                                        : dim,
+                              ),
+                            ),
+                          ),
                           DataCell(Text((log.powerFactor > 0 ? log.powerFactor : (log.kvah > 0 ? (log.kwh / log.kvah).clamp(0.0, 1.0) : 0.0)).toStringAsFixed(3))),
                           DataCell(Text((log.mdRecorded * log.multiplyingFactor).toStringAsFixed(2))),
                           DataCell(Text(log.currentKwh?.toStringAsFixed(1) ?? '-')),

@@ -4,6 +4,7 @@ import '../../domain/entities/energy_log_entity.dart';
 import '../calculation/bill_breakdown.dart';
 import '../calculation/bill_calculator.dart';
 import '../calculation/energy_intelligence.dart';
+import '../calculation/reactive_summary.dart';
 import '../config/app_config.dart';
 import 'export_service_io.dart'
     if (dart.library.js_interop) 'export_service_web.dart'
@@ -125,9 +126,21 @@ class PdfReportService {
             if (breakdown != null) ...[
               pw.SizedBox(height: 16),
               _demandPfAnalysis(breakdown, intelligence),
+              if (ReactiveSummary.fromLogs(logs).hasData) ...[
+                pw.SizedBox(height: 16),
+                _reactiveSection(logs),
+              ],
               pw.SizedBox(height: 16),
               _conclusionSection(intelligence, breakdown),
             ],
+          ],
+          // Single-reading exports skip the intelligence pages, so keep the
+          // reactive register section available on its own.
+          if (intelligence == null &&
+              breakdown != null &&
+              ReactiveSummary.fromLogs(logs).hasData) ...[
+            pw.NewPage(),
+            _reactiveSection(logs),
           ],
           // PAGE 6+ · Reading history (spanning table, safe to split)
           pw.NewPage(),
@@ -1213,6 +1226,116 @@ class PdfReportService {
           ],
         ),
       ],
+    );
+  }
+
+  static pw.Widget _reactiveSection(List<EnergyLogEntity> logs) {
+    final reactive = ReactiveSummary.fromLogs(logs);
+    final diffColor = reactive.isLeading
+        ? PdfColors.purple700
+        : reactive.isLagging
+            ? PdfColors.orange700
+            : PdfColors.green700;
+    String signed(double value) =>
+        '${value > 0 ? '+' : ''}${value.toStringAsFixed(2)}';
+
+    return pw.Container(
+      padding: const pw.EdgeInsets.all(10),
+      decoration: pw.BoxDecoration(
+        border: pw.Border.all(color: PdfColors.grey300, width: 0.5),
+        borderRadius: pw.BorderRadius.circular(6),
+      ),
+      child: pw.Column(
+        crossAxisAlignment: pw.CrossAxisAlignment.start,
+        children: [
+          pw.Text(
+            'Reactive Energy (rkVAh Lead / Lag)',
+            style: pw.TextStyle(fontSize: 12, fontWeight: pw.FontWeight.bold),
+          ),
+          pw.SizedBox(height: 6),
+          _infoRow(
+            'rkVAh Lag (closing register)',
+            reactive.closingLag.toStringAsFixed(2),
+          ),
+          _infoRow(
+            'rkVAh Lead (closing register)',
+            reactive.closingLead.toStringAsFixed(2),
+          ),
+          _infoRow(
+            'Cumulative Difference (Lag - Lead)',
+            signed(reactive.cumulativeDifference),
+          ),
+          pw.Row(
+            mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+            children: [
+              pw.Text(
+                'Net status',
+                style: pw.TextStyle(fontSize: 8, color: PdfColors.grey700),
+              ),
+              pw.Text(
+                reactive.statusLabel,
+                style: pw.TextStyle(
+                  fontSize: 8,
+                  fontWeight: pw.FontWeight.bold,
+                  color: diffColor,
+                ),
+              ),
+            ],
+          ),
+          pw.SizedBox(height: 4),
+          pw.Text(
+            'Period change (open to close): '
+            'Lag ${signed(reactive.periodLag)}, '
+            'Lead ${signed(reactive.periodLead)} raw units.',
+            style: pw.TextStyle(fontSize: 7, color: PdfColors.grey700),
+          ),
+          if (reactive.meters.length > 1) ...[
+            pw.SizedBox(height: 8),
+            pw.TableHelper.fromTextArray(
+              headers: const [
+                'Meter',
+                'rkVAh Lag',
+                'rkVAh Lead',
+                'Difference',
+              ],
+              data: [
+                for (final meter in reactive.meters)
+                  [
+                    _meterLabel(meter.meterName),
+                    meter.closingLag.toStringAsFixed(2),
+                    meter.closingLead.toStringAsFixed(2),
+                    signed(meter.cumulativeDifference),
+                  ],
+              ],
+              headerStyle: pw.TextStyle(
+                fontSize: 7,
+                fontWeight: pw.FontWeight.bold,
+                color: PdfColors.white,
+              ),
+              headerDecoration: const pw.BoxDecoration(
+                color: PdfColors.blueGrey800,
+              ),
+              cellStyle: pw.TextStyle(fontSize: 7),
+              cellAlignments: {
+                0: pw.Alignment.centerLeft,
+                1: pw.Alignment.centerRight,
+                2: pw.Alignment.centerRight,
+                3: pw.Alignment.centerRight,
+              },
+              border: pw.TableBorder.all(
+                color: PdfColors.grey300,
+                width: 0.5,
+              ),
+            ),
+          ],
+          pw.SizedBox(height: 4),
+          pw.Text(
+            'Values are raw meter register units — multiply by the meter MF '
+            'for billed kVAh.',
+            style: pw.TextStyle(fontSize: 7, color: PdfColors.grey700),
+          ),
+        ],
+      ),
     );
   }
 

@@ -12,7 +12,7 @@ class ExportService {
     final buffer = StringBuffer();
 
     buffer.writeln(
-      'ID,Meter,Reading kWh,Consumed kWh,Reading kVAh,Consumed kVAh,Power Factor,MD (kW),Contract Demand (kW),Est. Bill (₹),Logged At,Synced',
+      'ID,Meter,Reading kWh,Consumed kWh,Reading kVAh,Consumed kVAh,rkVAh Lag,rkVAh Lead,rkVAh Diff (Lag-Lead),Power Factor,MD (kW),Contract Demand (kW),Est. Bill (₹),Logged At,Synced',
     );
 
     for (final log in logs) {
@@ -24,6 +24,9 @@ class ExportService {
           log.kwh.toStringAsFixed(2),
           log.currentKvah?.toStringAsFixed(2) ?? '',
           log.kvah.toStringAsFixed(2),
+          log.rkvarhLag.toStringAsFixed(2),
+          log.rkvarhLead.toStringAsFixed(2),
+          (log.rkvarhLag - log.rkvarhLead).toStringAsFixed(2),
           log.powerFactor.toStringAsFixed(3),
           (log.mdRecorded * log.multiplyingFactor).toStringAsFixed(2),
           log.contractDemand.toStringAsFixed(2),
