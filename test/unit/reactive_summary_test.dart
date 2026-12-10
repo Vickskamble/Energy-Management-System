@@ -123,5 +123,179 @@ void main() {
       expect(deltas['b2']!.lag, 3);
       expect(deltas['b2']!.lead, 3);
     });
+
+    test('detects sustained over-compensation when Lead beats Lag', () {
+      final logs = <EnergyLogEntity>[];
+      for (var d = 1; d <= 8; d++) {
+        logs.add(log(
+          id: 'd$d',
+          meter: 'Main',
+          at: DateTime(2026, 11, d),
+          lag: 100 + (d - 1) * 6,
+          lead: 300 + (d - 1) * 15,
+        ));
+      }
+      final summary = ReactiveSummary.fromLogs(logs);
+
+      expect(summary.compensation.state,
+          ReactiveCompensationState.overCompensated);
+      expect(summary.compensation.critical, isTrue); // Lead ~15 u/day
+      expect(summary.hasAlert, isTrue);
+      expect(summary.leadPerDayAvg, closeTo(15, 0.01));
+      expect(summary.lagPerDayAvg, closeTo(6, 0.01));
+    });
+
+    test('normal inductive load with a flat Lead register is not flagged', () {
+      final logs = <EnergyLogEntity>[];
+      for (var d = 1; d <= 8; d++) {
+        logs.add(log(
+          id: 'd$d',
+          meter: 'Main',
+          at: DateTime(2026, 9, d),
+          lag: 3200 + (d - 1) * 16,
+          lead: 6900 + (d - 1) * 0.2,
+        ));
+      }
+      final summary = ReactiveSummary.fromLogs(logs);
+
+      expect(summary.compensation.state, ReactiveCompensationState.healthy);
+      expect(summary.hasAlert, isFalse);
+    });
+
+    test('a single high Lead day does not raise an alert', () {
+      final logs = <EnergyLogEntity>[];
+      for (var d = 1; d <= 10; d++) {
+        logs.add(log(
+          id: 'd$d',
+          meter: 'Main',
+          at: DateTime(2026, 9, d),
+          lag: 3200 + (d - 1) * 16,
+          lead: 6900 + (d == 6 ? 6 : (d - 1) * 0.2),
+        ));
+      }
+      final summary = ReactiveSummary.fromLogs(logs);
+
+      expect(summary.hasAlert, isFalse);
+    });
+
+    test('three consecutive Lead days alert even when the average is diluted',
+        () {
+      final logs = <EnergyLogEntity>[];
+      var lead = 6900.0;
+      for (var d = 1; d <= 12; d++) {
+        lead += d >= 10 ? 6 : 0.2;
+        logs.add(log(
+          id: 'd$d',
+          meter: 'Main',
+          at: DateTime(2026, 10, d),
+          lag: 4000 + (d - 1) * 4,
+          lead: lead,
+        ));
+      }
+      final summary = ReactiveSummary.fromLogs(logs);
+
+      // The 7-reading average is only ~2.7 u/day, but three consecutive
+      // over-compensating intervals must still raise the alert.
+      expect(summary.leadPerDayAvg, lessThan(5));
+      expect(summary.leadStreak, greaterThanOrEqualTo(3));
+      expect(summary.compensation.state,
+          ReactiveCompensationState.overCompensated);
+    });
+
+    test('negative register movement is flagged as a data issue', () {
+      final deltas = ReactiveSummary.dailyDeltasByLogId([
+        log(id: '1', meter: 'Main', at: DateTime(2026, 8, 13), lag: 3336, lead: 6935.3),
+        log(id: '2', meter: 'Main', at: DateTime(2026, 8, 14), lag: 3331.1, lead: 6935.8),
+      ]);
+
+      expect(deltas['2']!.lag, closeTo(-4.9, 0.001));
+      expect(deltas['2']!.isDataIssue, isTrue);
+      expect(deltas['2']!.isOverCompensating, isFalse);
+    });
+
+    test('multi-day gap is normalised to a per-day rate', () {
+      final deltas = ReactiveSummary.dailyDeltasByLogId([
+        log(id: '1', meter: 'Main', at: DateTime(2026, 11, 7), lag: 4672.3, lead: 7107.1),
+        log(id: '2', meter: 'Main', at: DateTime(2026, 11, 12), lag: 4711.9, lead: 7201.5),
+      ]);
+
+      expect(deltas['2']!.spanDays, 5);
+      expect(deltas['2']!.lagPerDay, closeTo(7.92, 0.01));
+      expect(deltas['2']!.leadPerDay, closeTo(18.88, 0.01));
+    });
+
+    test('dailyDeltasByLogId marks over-compensating rows', () {
+      final logs = <EnergyLogEntity>[];
+      for (var d = 1; d <= 8; d++) {
+        logs.add(log(
+          id: 'd$d',
+          meter: 'Main',
+          at: DateTime(2026, 11, d),
+          lag: 4600 + (d - 1) * 6,
+          lead: 7000 + (d - 1) * 15,
+        ));
+      }
+      final deltas = ReactiveSummary.dailyDeltasByLogId(logs);
+
+      expect(deltas['d1'], isNull);
+      expect(deltas['d8']!.isOverCompensating, isTrue);
+      expect(deltas['d8']!.isDataIssue, isFalse);
+    });
+
+    test('real Dec-2026 readings raise the over-compensation alert', () {
+      final readings = <List<Object>>[
+        [DateTime(2026, 11, 29), 4821.5, 7489.3],
+        [DateTime(2026, 11, 30), 4827.5, 7502.6],
+        [DateTime(2026, 12, 1), 4831.7, 7517.1],
+        [DateTime(2026, 12, 3), 4849.2, 7535.1],
+        [DateTime(2026, 12, 4), 4856.6, 7546.8],
+        [DateTime(2026, 12, 5), 4865.6, 7558.1],
+        [DateTime(2026, 12, 6), 4873.5, 7569.3],
+        [DateTime(2026, 12, 7), 4881.8, 7580.8],
+        [DateTime(2026, 12, 8), 4889.2, 7593.5],
+        [DateTime(2026, 12, 10), 4910.0, 7602.9],
+      ];
+      final summary = ReactiveSummary.fromLogs([
+        for (var i = 0; i < readings.length; i++)
+          log(
+            id: 'r$i',
+            meter: 'MainFeeder',
+            at: readings[i][0] as DateTime,
+            lag: readings[i][1] as double,
+            lead: readings[i][2] as double,
+          ),
+      ]);
+
+      expect(summary.leadPerDayAvg, closeTo(10.3, 0.1));
+      expect(summary.compensation.state,
+          ReactiveCompensationState.overCompensated);
+      expect(summary.compensation.critical, isTrue);
+    });
+
+    test('real Sep-2026 readings stay healthy (Lead register flat)', () {
+      final readings = <List<Object>>[
+        [DateTime(2026, 9, 12), 3695.6, 6955.7],
+        [DateTime(2026, 9, 13), 3709.7, 6956.0],
+        [DateTime(2026, 9, 14), 3726.3, 6956.3],
+        [DateTime(2026, 9, 15), 3750.2, 6956.9],
+        [DateTime(2026, 9, 16), 3766.0, 6957.2],
+        [DateTime(2026, 9, 17), 3817.6, 6957.6],
+        [DateTime(2026, 9, 18), 3828.6, 6957.8],
+        [DateTime(2026, 9, 19), 3842.6, 6957.8],
+      ];
+      final summary = ReactiveSummary.fromLogs([
+        for (var i = 0; i < readings.length; i++)
+          log(
+            id: 'r$i',
+            meter: 'MainFeeder',
+            at: readings[i][0] as DateTime,
+            lag: readings[i][1] as double,
+            lead: readings[i][2] as double,
+          ),
+      ]);
+
+      expect(summary.compensation.state, ReactiveCompensationState.healthy);
+      expect(summary.hasAlert, isFalse);
+    });
   });
 }

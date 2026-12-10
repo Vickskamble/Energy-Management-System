@@ -9,6 +9,7 @@ import '../../core/utils/app_logger.dart';
 import '../../core/utils/export_service.dart';
 import '../../core/utils/pdf_report_service.dart';
 import '../../core/widgets/app_card.dart';
+import '../../core/widgets/reactive_alert_banner.dart';
 import '../../data/models/energy_log_model.dart';
 import '../../data/repositories/energy_repository.dart';
 import '../../domain/entities/energy_log_entity.dart';
@@ -124,6 +125,9 @@ class _ReadingHistoryPageState extends State<ReadingHistoryPage> {
   String _fmtReactiveDelta(double? value) =>
       value == null ? '—' : _signedReactive(value);
 
+  String? _rateHint(double? perDay) =>
+      perDay == null ? null : 'avg ${perDay.toStringAsFixed(1)}/day';
+
   Color _deltaColor(double? value, Color positiveColor) {
     if (value == null) return AppColors.textSecondary;
     return value < -0.005 ? AppColors.danger : positiveColor;
@@ -131,26 +135,38 @@ class _ReadingHistoryPageState extends State<ReadingHistoryPage> {
 
   Widget _reactiveSummaryBar(ReactiveSummary reactive, Color dim) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final compensation = reactive.compensation;
 
-    Widget metric(String label, String value, Color color) {
-      return Text.rich(
-        TextSpan(
-          children: [
+    Widget metric(String label, String value, Color color, {String? hint}) {
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text.rich(
             TextSpan(
-              text: '$label ',
-              style: TextStyle(fontSize: 11.5, color: dim),
+              children: [
+                TextSpan(
+                  text: '$label ',
+                  style: TextStyle(fontSize: 11.5, color: dim),
+                ),
+                TextSpan(
+                  text: value,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: color,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ],
             ),
-            TextSpan(
-              text: value,
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w700,
-                color: color,
-                fontFeatures: const [FontFeature.tabularFigures()],
-              ),
+          ),
+          if (hint != null)
+            Text(
+              hint,
+              style: TextStyle(fontSize: 9, color: dim),
             ),
-          ],
-        ),
+        ],
       );
     }
 
@@ -169,7 +185,7 @@ class _ReadingHistoryPageState extends State<ReadingHistoryPage> {
         crossAxisAlignment: WrapCrossAlignment.center,
         children: [
           Text(
-            'rkVAh daily difference (current − previous)',
+            'rkVAh difference (current − previous)',
             style: TextStyle(
               fontSize: 11,
               fontWeight: FontWeight.w600,
@@ -190,11 +206,15 @@ class _ReadingHistoryPageState extends State<ReadingHistoryPage> {
             'Δ Lag',
             _fmtReactiveDelta(reactive.lagDelta),
             _deltaColor(reactive.lagDelta, AppColors.warning),
+            hint: _rateHint(reactive.lagPerDayAvg),
           ),
           metric(
             'Δ Lead',
             _fmtReactiveDelta(reactive.leadDelta),
-            _deltaColor(reactive.leadDelta, AppColors.kpiPower),
+            compensation.isAlert
+                ? AppColors.danger
+                : _deltaColor(reactive.leadDelta, AppColors.kpiPower),
+            hint: _rateHint(reactive.leadPerDayAvg),
           ),
         ],
       ),
@@ -348,6 +368,10 @@ class _ReadingHistoryPageState extends State<ReadingHistoryPage> {
             ),
             if (reactive.hasData) ...[
               const SizedBox(height: 8),
+              if (reactive.compensation.isAlert) ...[
+                ReactiveAlertBanner(assessment: reactive.compensation),
+                const SizedBox(height: 8),
+              ],
               _reactiveSummaryBar(reactive, dim),
             ],
             const SizedBox(height: 8),
@@ -389,56 +413,7 @@ class _ReadingHistoryPageState extends State<ReadingHistoryPage> {
                   ],
                   rows: [
                     for (final log in visible)
-                      DataRow(
-                        onSelectChanged: (_) => _showEditDialog(log),
-                        cells: [
-                          DataCell(Text(DateFormat('dd-MM-yyyy').format(log.loggedAt))),
-                          DataCell(Text(log.meterName)),
-                          DataCell(Text((log.kwh * log.multiplyingFactor).toStringAsFixed(2))),
-                          DataCell(Text((log.kvah * log.multiplyingFactor).toStringAsFixed(2))),
-                          DataCell(Text(log.rkvarhLag.toStringAsFixed(2))),
-                          DataCell(Text(log.rkvarhLead.toStringAsFixed(2))),
-                          DataCell(
-                            Text(
-                              _fmtReactiveDelta(reactiveDeltas[log.id]?.lag),
-                              style: TextStyle(
-                                fontWeight: FontWeight.w600,
-                                color: _deltaColor(
-                                  reactiveDeltas[log.id]?.lag,
-                                  AppColors.warning,
-                                ),
-                              ),
-                            ),
-                          ),
-                          DataCell(
-                            Text(
-                              _fmtReactiveDelta(reactiveDeltas[log.id]?.lead),
-                              style: TextStyle(
-                                fontWeight: FontWeight.w600,
-                                color: _deltaColor(
-                                  reactiveDeltas[log.id]?.lead,
-                                  AppColors.kpiPower,
-                                ),
-                              ),
-                            ),
-                          ),
-                          DataCell(Text((log.powerFactor > 0 ? log.powerFactor : (log.kvah > 0 ? (log.kwh / log.kvah).clamp(0.0, 1.0) : 0.0)).toStringAsFixed(3))),
-                          DataCell(Text((log.mdRecorded * log.multiplyingFactor).toStringAsFixed(2))),
-                          DataCell(Text(log.currentKwh?.toStringAsFixed(1) ?? '-')),
-                          DataCell(Text(log.currentKvah?.toStringAsFixed(1) ?? '-')),
-                          DataCell(Text('${log.multiplyingFactor}x')),
-                          DataCell(Text(log.estimatedBill.toStringAsFixed(2))),
-                          DataCell(
-                            IconButton(
-                              icon: const Icon(Icons.delete_outline, size: 18, color: AppColors.danger),
-                              tooltip: 'Delete',
-                              onPressed: () => _confirmDelete(log),
-                              padding: EdgeInsets.zero,
-                              constraints: const BoxConstraints(),
-                            ),
-                          ),
-                        ],
-                      ),
+                      _readingRow(log, reactiveDeltas),
                   ],
                 ),
               ),
@@ -456,6 +431,97 @@ class _ReadingHistoryPageState extends State<ReadingHistoryPage> {
               ),
           ],
         ],
+      ),
+    );
+  }
+
+  DataRow _readingRow(
+    EnergyLogEntity log,
+    Map<String, ReactiveDailyDelta> deltas,
+  ) {
+    final delta = deltas[log.id];
+    final issue = delta?.isDataIssue ?? false;
+    final alert = delta?.isOverCompensating ?? false;
+    final tint = issue
+        ? AppColors.danger
+        : alert
+            ? AppColors.warning
+            : null;
+
+    return DataRow(
+      onSelectChanged: (_) => _showEditDialog(log),
+      color: tint == null
+          ? null
+          : WidgetStatePropertyAll<Color>(tint.withValues(alpha: 0.08)),
+      cells: [
+        DataCell(Text(DateFormat('dd-MM-yyyy').format(log.loggedAt))),
+        DataCell(Text(log.meterName)),
+        DataCell(Text((log.kwh * log.multiplyingFactor).toStringAsFixed(2))),
+        DataCell(Text((log.kvah * log.multiplyingFactor).toStringAsFixed(2))),
+        DataCell(Text(log.rkvarhLag.toStringAsFixed(2))),
+        DataCell(Text(log.rkvarhLead.toStringAsFixed(2))),
+        _reactiveDeltaCell(delta, isLead: false),
+        _reactiveDeltaCell(delta, isLead: true),
+        DataCell(Text((log.powerFactor > 0 ? log.powerFactor : (log.kvah > 0 ? (log.kwh / log.kvah).clamp(0.0, 1.0) : 0.0)).toStringAsFixed(3))),
+        DataCell(Text((log.mdRecorded * log.multiplyingFactor).toStringAsFixed(2))),
+        DataCell(Text(log.currentKwh?.toStringAsFixed(1) ?? '-')),
+        DataCell(Text(log.currentKvah?.toStringAsFixed(1) ?? '-')),
+        DataCell(Text('${log.multiplyingFactor}x')),
+        DataCell(Text(log.estimatedBill.toStringAsFixed(2))),
+        DataCell(
+          IconButton(
+            icon: const Icon(Icons.delete_outline, size: 18, color: AppColors.danger),
+            tooltip: 'Delete',
+            onPressed: () => _confirmDelete(log),
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints(),
+          ),
+        ),
+      ],
+    );
+  }
+
+  DataCell _reactiveDeltaCell(ReactiveDailyDelta? delta, {required bool isLead}) {
+    final value = isLead ? delta?.lead : delta?.lag;
+    final issue = delta?.isDataIssue ?? false;
+    final alert = delta?.isOverCompensating ?? false;
+    final perDay = isLead ? delta?.leadPerDayAvg : delta?.lagPerDayAvg;
+    final color = issue
+        ? AppColors.danger
+        : alert
+            ? AppColors.danger
+            : _deltaColor(
+                value,
+                isLead ? AppColors.kpiPower : AppColors.warning,
+              );
+    final icon = issue
+        ? Icons.error_outline
+        : alert
+            ? Icons.warning_amber_rounded
+            : null;
+    final message = issue
+        ? 'Register went backwards or jumped abnormally — check this reading'
+        : alert
+            ? 'Over-compensation: Lead rising '
+                '${(perDay ?? 0).toStringAsFixed(1)} u/day (7-reading avg)'
+            : 'Current register − previous reading';
+
+    return DataCell(
+      Tooltip(
+        message: message,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (icon != null) ...[
+              Icon(icon, size: 14, color: color),
+              const SizedBox(width: 3),
+            ],
+            Text(
+              _fmtReactiveDelta(value),
+              style: TextStyle(fontWeight: FontWeight.w600, color: color),
+            ),
+          ],
+        ),
       ),
     );
   }

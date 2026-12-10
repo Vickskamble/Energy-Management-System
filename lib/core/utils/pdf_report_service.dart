@@ -689,42 +689,68 @@ class PdfReportService {
             : pw.Alignment.centerRight,
     };
 
-    return pw.TableHelper.fromTextArray(
-      headers: headers,
-      data: sorted
-          .map(
-            (l) {
-              final span = spanById[l.id] ?? 1;
-              final delta = deltaById[l.id];
-              return [
-                span > 1
-                    ? '${_fmtDate(l.loggedAt)}\n($span-day cumulative)'
-                    : _fmtDate(l.loggedAt),
-                _meterLabel(l.meterName),
-                l.kwh.toStringAsFixed(1),
-                l.kvah.toStringAsFixed(1),
-                if (showReactive) ...[
-                  delta == null ? '-' : delta.lag.toStringAsFixed(1),
-                  delta == null ? '-' : delta.lead.toStringAsFixed(1),
-                ],
-                l.powerFactor.toStringAsFixed(3),
-                (l.mdRecorded * l.multiplyingFactor).toStringAsFixed(1),
-                l.estimatedBill.toStringAsFixed(0),
-                statusFor(l),
-              ];
-            },
-          )
-          .toList(),
-      headerStyle: pw.TextStyle(
-        fontSize: 7,
-        fontWeight: pw.FontWeight.bold,
-        color: PdfColors.white,
-      ),
-      headerDecoration: const pw.BoxDecoration(color: PdfColors.blueGrey800),
-      cellStyle: pw.TextStyle(fontSize: 7),
-      cellAlignments: alignments,
-      border: pw.TableBorder.all(color: PdfColors.grey300, width: 0.5),
-      headerAlignments: alignments,
+    return pw.Column(
+      crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+      children: [
+        pw.TableHelper.fromTextArray(
+          headers: headers,
+          data: sorted
+              .map(
+                (l) {
+                  final span = spanById[l.id] ?? 1;
+                  final delta = deltaById[l.id];
+                  final marker = delta == null
+                      ? ''
+                      : delta.isDataIssue
+                      ? '!'
+                      : delta.isOverCompensating
+                      ? '*'
+                      : '';
+                  return [
+                    span > 1
+                        ? '${_fmtDate(l.loggedAt)}\n($span-day cumulative)'
+                        : _fmtDate(l.loggedAt),
+                    _meterLabel(l.meterName),
+                    l.kwh.toStringAsFixed(1),
+                    l.kvah.toStringAsFixed(1),
+                    if (showReactive) ...[
+                      delta == null
+                          ? '-'
+                          : '${delta.lag.toStringAsFixed(1)}$marker',
+                      delta == null
+                          ? '-'
+                          : '${delta.lead.toStringAsFixed(1)}$marker',
+                    ],
+                    l.powerFactor.toStringAsFixed(3),
+                    (l.mdRecorded * l.multiplyingFactor).toStringAsFixed(1),
+                    l.estimatedBill.toStringAsFixed(0),
+                    statusFor(l),
+                  ];
+                },
+              )
+              .toList(),
+          headerStyle: pw.TextStyle(
+            fontSize: 7,
+            fontWeight: pw.FontWeight.bold,
+            color: PdfColors.white,
+          ),
+          headerDecoration: const pw.BoxDecoration(
+            color: PdfColors.blueGrey800,
+          ),
+          cellStyle: pw.TextStyle(fontSize: 7),
+          cellAlignments: alignments,
+          border: pw.TableBorder.all(color: PdfColors.grey300, width: 0.5),
+          headerAlignments: alignments,
+        ),
+        if (showReactive) ...[
+          pw.SizedBox(height: 3),
+          pw.Text(
+            '* over-compensation (Lead rising faster than Lag)    '
+            '! check reading (register moved backwards or jumped abnormally)',
+            style: pw.TextStyle(fontSize: 6.5, color: PdfColors.grey700),
+          ),
+        ],
+      ],
     );
   }
 
@@ -1248,6 +1274,53 @@ class PdfReportService {
             'Reactive Energy (rkVAh Lead / Lag)',
             style: pw.TextStyle(fontSize: 12, fontWeight: pw.FontWeight.bold),
           ),
+          if (reactive.compensation.isAlert) ...[
+            pw.SizedBox(height: 6),
+            pw.Container(
+              width: double.infinity,
+              padding: const pw.EdgeInsets.all(7),
+              decoration: pw.BoxDecoration(
+                color: reactive.compensation.critical
+                    ? PdfColors.red50
+                    : PdfColors.amber50,
+                border: pw.Border.all(
+                  color: reactive.compensation.critical
+                      ? PdfColors.red700
+                      : PdfColors.amber700,
+                  width: 0.8,
+                ),
+                borderRadius: pw.BorderRadius.circular(4),
+              ),
+              child: pw.Column(
+                crossAxisAlignment: pw.CrossAxisAlignment.start,
+                children: [
+                  pw.Text(
+                    reactive.compensation.title.toUpperCase(),
+                    style: pw.TextStyle(
+                      fontSize: 8,
+                      fontWeight: pw.FontWeight.bold,
+                      color: reactive.compensation.critical
+                          ? PdfColors.red700
+                          : PdfColors.amber800,
+                    ),
+                  ),
+                  pw.SizedBox(height: 2),
+                  pw.Text(
+                    reactive.compensation.detail,
+                    style: pw.TextStyle(fontSize: 7),
+                  ),
+                  pw.SizedBox(height: 2),
+                  pw.Text(
+                    'Action: ${reactive.compensation.action}',
+                    style: pw.TextStyle(
+                      fontSize: 7,
+                      fontWeight: pw.FontWeight.bold,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
           pw.SizedBox(height: 6),
           _infoRow(
             'rkVAh Lag (closing register)',
@@ -1265,54 +1338,76 @@ class PdfReportService {
             'Daily Difference - Lead (current - previous)',
             deltaText(reactive.leadDelta),
           ),
+          _infoRow(
+            'Lead rate (7-reading average)',
+            reactive.leadPerDayAvg == null
+                ? '-'
+                : '${signed(reactive.leadPerDayAvg!)} u/day',
+          ),
+          _infoRow(
+            'Lag rate (7-reading average)',
+            reactive.lagPerDayAvg == null
+                ? '-'
+                : '${signed(reactive.lagPerDayAvg!)} u/day',
+          ),
           pw.SizedBox(height: 4),
           pw.Text(
             'Daily difference is calculated separately for Lag and Lead as '
-            'the current reading minus the meter previous reading.',
+            'the current reading minus the meter previous reading. The per-day '
+            'rate uses a 7-reading average so multi-day gaps are normalised.',
             style: pw.TextStyle(fontSize: 7, color: PdfColors.grey700),
           ),
-          if (reactive.meters.length > 1) ...[
-            pw.SizedBox(height: 8),
-            pw.TableHelper.fromTextArray(
-              headers: const [
-                'Meter',
-                'rkVAh Lag',
-                'rkVAh Lead',
-                'Daily Delta Lag',
-                'Daily Delta Lead',
-              ],
-              data: [
-                for (final meter in reactive.meters)
-                  [
-                    _meterLabel(meter.meterName),
-                    meter.closingLag.toStringAsFixed(2),
-                    meter.closingLead.toStringAsFixed(2),
-                    deltaText(meter.lagDelta),
-                    deltaText(meter.leadDelta),
-                  ],
-              ],
-              headerStyle: pw.TextStyle(
-                fontSize: 7,
-                fontWeight: pw.FontWeight.bold,
-                color: PdfColors.white,
-              ),
-              headerDecoration: const pw.BoxDecoration(
-                color: PdfColors.blueGrey800,
-              ),
-              cellStyle: pw.TextStyle(fontSize: 7),
-              cellAlignments: {
-                0: pw.Alignment.centerLeft,
-                1: pw.Alignment.centerRight,
-                2: pw.Alignment.centerRight,
-                3: pw.Alignment.centerRight,
-                4: pw.Alignment.centerRight,
-              },
-              border: pw.TableBorder.all(
-                color: PdfColors.grey300,
-                width: 0.5,
-              ),
+          pw.SizedBox(height: 8),
+          pw.TableHelper.fromTextArray(
+            headers: const [
+              'Meter',
+              'rkVAh Lag',
+              'rkVAh Lead',
+              'dLag/day',
+              'dLead/day',
+              'Status',
+            ],
+            data: [
+              for (final meter in reactive.meters)
+                [
+                  _meterLabel(meter.meterName),
+                  meter.closingLag.toStringAsFixed(2),
+                  meter.closingLead.toStringAsFixed(2),
+                  meter.lagPerDayAvg == null
+                      ? '-'
+                      : signed(meter.lagPerDayAvg!),
+                  meter.leadPerDayAvg == null
+                      ? '-'
+                      : signed(meter.leadPerDayAvg!),
+                  meter.compensation.isAlert
+                      ? 'OVER-COMP'
+                      : meter.compensation.isWatch
+                      ? 'WATCH'
+                      : 'OK',
+                ],
+            ],
+            headerStyle: pw.TextStyle(
+              fontSize: 7,
+              fontWeight: pw.FontWeight.bold,
+              color: PdfColors.white,
             ),
-          ],
+            headerDecoration: const pw.BoxDecoration(
+              color: PdfColors.blueGrey800,
+            ),
+            cellStyle: pw.TextStyle(fontSize: 7),
+            cellAlignments: {
+              0: pw.Alignment.centerLeft,
+              1: pw.Alignment.centerRight,
+              2: pw.Alignment.centerRight,
+              3: pw.Alignment.centerRight,
+              4: pw.Alignment.centerRight,
+              5: pw.Alignment.center,
+            },
+            border: pw.TableBorder.all(
+              color: PdfColors.grey300,
+              width: 0.5,
+            ),
+          ),
           pw.SizedBox(height: 4),
           pw.Text(
             'Values are raw meter register units — multiply by the meter MF '

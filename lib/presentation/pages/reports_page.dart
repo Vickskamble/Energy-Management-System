@@ -18,6 +18,7 @@ import '../../core/widgets/app_card.dart';
 import '../../core/widgets/app_section.dart';
 import '../../core/widgets/app_states.dart';
 import '../../core/widgets/month_filter_bar.dart';
+import '../../core/widgets/reactive_alert_banner.dart';
 import '../../data/repositories/meter_repository.dart';
 import '../../domain/entities/energy_log_entity.dart';
 import '../bloc/energy_bloc.dart';
@@ -1040,11 +1041,13 @@ getTooltipItem: (group, groupIndex, rod, rodIndex) {
     if (!summary.hasData) return const SizedBox.shrink();
 
     final dim = AppColors.dim(context);
+    final compensation = summary.compensation;
+    final leadAlert = compensation.isAlert;
     final statusText = summary.lagDelta == null && summary.leadDelta == null
         ? 'Only one reading in this period — a daily difference needs a '
             'previous reading.'
-        : 'Daily difference = latest reading − previous reading, calculated '
-            'separately for Lag and Lead (per meter).';
+        : 'Difference = latest reading − previous reading. The per-day rate '
+            'is a 7-reading average, so a multi-day gap is normalised.';
 
     return AppCard(
       child: Column(
@@ -1059,6 +1062,10 @@ getTooltipItem: (group, groupIndex, rod, rodIndex) {
             'Latest registers and daily difference (current − previous)',
             style: TextStyle(fontSize: 12, color: dim),
           ),
+          if (compensation.isAlert) ...[
+            const SizedBox(height: 10),
+            ReactiveAlertBanner(assessment: compensation),
+          ],
           const SizedBox(height: 12),
           Wrap(
             spacing: 10,
@@ -1078,11 +1085,13 @@ getTooltipItem: (group, groupIndex, rod, rodIndex) {
                 'Δ Lag (last − prev)',
                 _fmtReactiveDelta(summary.lagDelta),
                 AppColors.warning,
+                hint: _rateHint(summary.lagPerDayAvg),
               ),
               _reactiveMetric(
                 'Δ Lead (last − prev)',
                 _fmtReactiveDelta(summary.leadDelta),
-                AppColors.kpiPower,
+                leadAlert ? AppColors.danger : AppColors.kpiPower,
+                hint: _rateHint(summary.leadPerDayAvg),
               ),
             ],
           ),
@@ -1114,13 +1123,21 @@ getTooltipItem: (group, groupIndex, rod, rodIndex) {
                         Text(
                           'ΔLag ${_fmtReactiveDelta(meter.lagDelta)} · '
                           'ΔLead ${_fmtReactiveDelta(meter.leadDelta)}',
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 11,
                             fontWeight: FontWeight.w700,
+                            color: meter.compensation.isAlert
+                                ? AppColors.danger
+                                : null,
                           ),
                         ),
                       ],
                     ),
+                    if (meter.compensation.isAlert ||
+                        meter.compensation.isWatch) ...[
+                      const SizedBox(width: 8),
+                      ReactiveStatusChip(assessment: meter.compensation),
+                    ],
                   ],
                 ),
               ),
@@ -1136,7 +1153,12 @@ getTooltipItem: (group, groupIndex, rod, rodIndex) {
     );
   }
 
-  Widget _reactiveMetric(String label, String value, Color color) {
+  Widget _reactiveMetric(
+    String label,
+    String value,
+    Color color, {
+    String? hint,
+  }) {
     return Container(
       constraints: const BoxConstraints(minWidth: 128),
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
@@ -1162,10 +1184,23 @@ getTooltipItem: (group, groupIndex, rod, rodIndex) {
               fontFeatures: const [FontFeature.tabularFigures()],
             ),
           ),
+          if (hint != null) ...[
+            const SizedBox(height: 1),
+            Text(
+              hint,
+              style: TextStyle(
+                fontSize: 9.5,
+                color: AppColors.dim(context),
+              ),
+            ),
+          ],
         ],
       ),
     );
   }
+
+  String? _rateHint(double? perDay) =>
+      perDay == null ? null : 'avg ${perDay.toStringAsFixed(1)} u/day';
 
   String _fmtReactiveDelta(double? value) =>
       value == null ? '—' : '${value > 0 ? '+' : ''}${value.toStringAsFixed(2)}';
