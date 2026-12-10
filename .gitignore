@@ -61,3 +61,14 @@ build_web_log.txt
 # Web trial build (no-dot env copy - secrets; written by CI)
 assets/env
 !assets/env
+
+# Local build/deploy logs
+build_*_log*.txt
+supabase_deploy_log.txt
+
+# Local scratch files (may contain production data - never commit)
+backups/
+user_export_*.sql
+demo_report.pdf
+plan_mockup.html
+/tool/
