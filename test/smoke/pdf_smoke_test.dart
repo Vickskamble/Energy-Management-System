@@ -10,13 +10,15 @@ EnergyLogEntity log({
   double kwh = 100,
   double kvah = 105,
   double md = 22,
+  double lag = 0,
+  double lead = 0,
 }) => EnergyLogEntity(
       id: 'r$id',
       meterName: 'MainFeeder',
       kwh: kwh,
       kvah: kvah,
-      rkvarhLag: 0,
-      rkvarhLead: 0,
+      rkvarhLag: lag,
+      rkvarhLead: lead,
       powerFactor: kvah > 0 ? kwh / kvah : 0,
       mdRecorded: md,
       contractDemand: 201,
@@ -73,5 +75,14 @@ void main() {
       log(id: 2, day: 28),
     ]);
     expect(bytes.length, greaterThan(5000));
+  });
+
+  test('full report renders reactive daily difference columns', () async {
+    final bytes = await buildFull(logs: [
+      log(id: 1, day: 2, lag: 4890.2, lead: 7593.5),
+      log(id: 2, day: 3, lag: 4899.8, lead: 7602.9),
+      log(id: 3, day: 4, lag: 4910.0, lead: 7611.2),
+    ]);
+    expect(bytes.length, greaterThan(10000));
   });
 }

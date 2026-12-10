@@ -1023,22 +1023,28 @@ getTooltipItem: (group, groupIndex, rod, rodIndex) {
 
   /// ── Card 4: Reactive Energy (rkVAh Lead/Lag) ────────────────────
   Widget _buildReactiveEnergy(List<EnergyLogEntity> entityLogs) {
-    final summary = ReactiveSummary.fromLogs(entityLogs);
+    // Pull the reading immediately before the selected period from history so
+    // the latest daily difference always has a previous reading.
+    final visibleMeters = entityLogs.map((e) => e.meterName).toSet();
+    final cutoff = entityLogs.isEmpty
+        ? null
+        : entityLogs
+              .map((e) => e.loggedAt)
+              .reduce((a, b) => a.isAfter(b) ? a : b);
+    final history = _entities.where(
+      (e) =>
+          visibleMeters.contains(e.meterName) &&
+          (cutoff == null || !e.loggedAt.isAfter(cutoff)),
+    );
+    final summary = ReactiveSummary.fromLogs(history);
     if (!summary.hasData) return const SizedBox.shrink();
 
     final dim = AppColors.dim(context);
-    final diffColor = summary.isLeading
-        ? AppColors.kpiPower
-        : summary.isLagging
-            ? AppColors.warning
-            : AppColors.success;
-    final statusText = summary.isLeading
-        ? 'Net leading — the capacitor bank may be over-compensating. '
-            'Check the contactor and switching sequence.'
-        : summary.isLagging
-            ? 'Net lagging — inductive load is drawing reactive power. '
-                'Review capacitor health to avoid a PF penalty.'
-            : 'Lag and Lead registers are balanced.';
+    final statusText = summary.lagDelta == null && summary.leadDelta == null
+        ? 'Only one reading in this period — a daily difference needs a '
+            'previous reading.'
+        : 'Daily difference = latest reading − previous reading, calculated '
+            'separately for Lag and Lead (per meter).';
 
     return AppCard(
       child: Column(
@@ -1050,7 +1056,7 @@ getTooltipItem: (group, groupIndex, rod, rodIndex) {
           ),
           const SizedBox(height: 4),
           Text(
-            'Cumulative meter registers and their Lag − Lead difference',
+            'Latest registers and daily difference (current − previous)',
             style: TextStyle(fontSize: 12, color: dim),
           ),
           const SizedBox(height: 12),
@@ -1060,36 +1066,33 @@ getTooltipItem: (group, groupIndex, rod, rodIndex) {
             children: [
               _reactiveMetric(
                 'rkVAh Lag',
-                summary.closingLag,
+                summary.closingLag.toStringAsFixed(2),
                 AppColors.warning,
               ),
               _reactiveMetric(
                 'rkVAh Lead',
-                summary.closingLead,
+                summary.closingLead.toStringAsFixed(2),
                 AppColors.kpiPower,
               ),
               _reactiveMetric(
-                'Cumulative Difference',
-                summary.cumulativeDifference,
-                diffColor,
-                signed: true,
+                'Δ Lag (last − prev)',
+                _fmtReactiveDelta(summary.lagDelta),
+                AppColors.warning,
+              ),
+              _reactiveMetric(
+                'Δ Lead (last − prev)',
+                _fmtReactiveDelta(summary.leadDelta),
+                AppColors.kpiPower,
               ),
             ],
           ),
           const SizedBox(height: 10),
           Text(statusText, style: TextStyle(fontSize: 11.5, color: dim)),
-          const SizedBox(height: 8),
-          Text(
-            'Period change (open → close): '
-            'Lag ${_signedReactive(summary.periodLag)} · '
-            'Lead ${_signedReactive(summary.periodLead)} u',
-            style: TextStyle(fontSize: 11, color: dim),
-          ),
           if (summary.meters.length > 1) ...[
             const Divider(height: 20),
             for (final meter in summary.meters)
               Padding(
-                padding: const EdgeInsets.symmetric(vertical: 3),
+                padding: const EdgeInsets.symmetric(vertical: 4),
                 child: Row(
                   children: [
                     Expanded(
@@ -1099,23 +1102,24 @@ getTooltipItem: (group, groupIndex, rod, rodIndex) {
                         overflow: TextOverflow.ellipsis,
                       ),
                     ),
-                    Text(
-                      'Lag ${meter.closingLag.toStringAsFixed(2)} · '
-                      'Lead ${meter.closingLead.toStringAsFixed(2)}',
-                      style: TextStyle(fontSize: 11, color: dim),
-                    ),
-                    const SizedBox(width: 10),
-                    Text(
-                      _signedReactive(meter.cumulativeDifference),
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700,
-                        color: meter.cumulativeDifference < -0.005
-                            ? AppColors.kpiPower
-                            : meter.cumulativeDifference > 0.005
-                                ? AppColors.warning
-                                : AppColors.success,
-                      ),
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        Text(
+                          'Lag ${meter.closingLag.toStringAsFixed(2)} · '
+                          'Lead ${meter.closingLead.toStringAsFixed(2)}',
+                          style: TextStyle(fontSize: 11, color: dim),
+                        ),
+                        const SizedBox(height: 1),
+                        Text(
+                          'ΔLag ${_fmtReactiveDelta(meter.lagDelta)} · '
+                          'ΔLead ${_fmtReactiveDelta(meter.leadDelta)}',
+                          style: const TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ],
                     ),
                   ],
                 ),
@@ -1132,12 +1136,7 @@ getTooltipItem: (group, groupIndex, rod, rodIndex) {
     );
   }
 
-  Widget _reactiveMetric(
-    String label,
-    double value,
-    Color color, {
-    bool signed = false,
-  }) {
+  Widget _reactiveMetric(String label, String value, Color color) {
     return Container(
       constraints: const BoxConstraints(minWidth: 128),
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
@@ -1155,7 +1154,7 @@ getTooltipItem: (group, groupIndex, rod, rodIndex) {
           ),
           const SizedBox(height: 2),
           Text(
-            signed ? _signedReactive(value) : value.toStringAsFixed(2),
+            value,
             style: TextStyle(
               fontSize: 16,
               fontWeight: FontWeight.w800,
@@ -1168,8 +1167,8 @@ getTooltipItem: (group, groupIndex, rod, rodIndex) {
     );
   }
 
-  String _signedReactive(double value) =>
-      '${value > 0 ? '+' : ''}${value.toStringAsFixed(2)}';
+  String _fmtReactiveDelta(double? value) =>
+      value == null ? '—' : '${value > 0 ? '+' : ''}${value.toStringAsFixed(2)}';
 
   /// ── Card 4: ToD Distribution ────────────────────────────────────
   Widget _buildTodDistribution(BillBreakdown breakdown) {

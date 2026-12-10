@@ -121,13 +121,16 @@ class _ReadingHistoryPageState extends State<ReadingHistoryPage> {
   String _signedReactive(double value) =>
       '${value > 0 ? '+' : ''}${value.toStringAsFixed(2)}';
 
+  String _fmtReactiveDelta(double? value) =>
+      value == null ? '—' : _signedReactive(value);
+
+  Color _deltaColor(double? value, Color positiveColor) {
+    if (value == null) return AppColors.textSecondary;
+    return value < -0.005 ? AppColors.danger : positiveColor;
+  }
+
   Widget _reactiveSummaryBar(ReactiveSummary reactive, Color dim) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final diffColor = reactive.isLeading
-        ? AppColors.kpiPower
-        : reactive.isLagging
-            ? AppColors.warning
-            : AppColors.success;
 
     Widget metric(String label, String value, Color color) {
       return Text.rich(
@@ -166,7 +169,7 @@ class _ReadingHistoryPageState extends State<ReadingHistoryPage> {
         crossAxisAlignment: WrapCrossAlignment.center,
         children: [
           Text(
-            'Reactive registers',
+            'rkVAh daily difference (current − previous)',
             style: TextStyle(
               fontSize: 11,
               fontWeight: FontWeight.w600,
@@ -184,17 +187,14 @@ class _ReadingHistoryPageState extends State<ReadingHistoryPage> {
             AppColors.kpiPower,
           ),
           metric(
-            'Lag − Lead',
-            _signedReactive(reactive.cumulativeDifference),
-            diffColor,
+            'Δ Lag',
+            _fmtReactiveDelta(reactive.lagDelta),
+            _deltaColor(reactive.lagDelta, AppColors.warning),
           ),
-          Text(
-            reactive.statusLabel,
-            style: TextStyle(
-              fontSize: 11,
-              fontWeight: FontWeight.w700,
-              color: diffColor,
-            ),
+          metric(
+            'Δ Lead',
+            _fmtReactiveDelta(reactive.leadDelta),
+            _deltaColor(reactive.leadDelta, AppColors.kpiPower),
           ),
         ],
       ),
@@ -264,7 +264,22 @@ class _ReadingHistoryPageState extends State<ReadingHistoryPage> {
     final visible = filtered.take(_visibleCount).toList();
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final dim = isDark ? AppColors.textDarkSecondary : AppColors.textSecondary;
-    final reactive = ReactiveSummary.fromLogs(filtered);
+    // Use the full meter history for previous-reading deltas so a day filter
+    // still shows that day's difference against the previous reading.
+    final visibleMeters = filtered.map((e) => e.meterName).toSet();
+    final cutoff = filtered.isEmpty
+        ? null
+        : filtered
+              .map((e) => e.loggedAt)
+              .reduce((a, b) => a.isAfter(b) ? a : b);
+    final reactive = ReactiveSummary.fromLogs(
+      _filteredByMeter.where(
+        (e) =>
+            visibleMeters.contains(e.meterName) &&
+            (cutoff == null || !e.loggedAt.isAfter(cutoff)),
+      ),
+    );
+    final reactiveDeltas = ReactiveSummary.dailyDeltasByLogId(_filteredByMeter);
 
     return Scaffold(
       appBar: AppBar(
@@ -355,9 +370,14 @@ class _ReadingHistoryPageState extends State<ReadingHistoryPage> {
                     DataColumn(label: Text('rkVAh Lag'), numeric: true),
                     DataColumn(label: Text('rkVAh Lead'), numeric: true),
                     DataColumn(
-                      label: Text('Diff (Lag−Lead)'),
+                      label: Text('Δ rkVAh Lag'),
                       numeric: true,
-                      tooltip: 'Cumulative reactive difference at this reading',
+                      tooltip: 'Current rkVAh Lag − previous reading',
+                    ),
+                    DataColumn(
+                      label: Text('Δ rkVAh Lead'),
+                      numeric: true,
+                      tooltip: 'Current rkVAh Lead − previous reading',
                     ),
                     DataColumn(label: Text('PF'), numeric: true),
                     DataColumn(label: Text('MD'), numeric: true),
@@ -380,14 +400,25 @@ class _ReadingHistoryPageState extends State<ReadingHistoryPage> {
                           DataCell(Text(log.rkvarhLead.toStringAsFixed(2))),
                           DataCell(
                             Text(
-                              _signedReactive(log.rkvarhLag - log.rkvarhLead),
+                              _fmtReactiveDelta(reactiveDeltas[log.id]?.lag),
                               style: TextStyle(
                                 fontWeight: FontWeight.w600,
-                                color: log.rkvarhLag - log.rkvarhLead < -0.005
-                                    ? AppColors.kpiPower
-                                    : log.rkvarhLag - log.rkvarhLead > 0.005
-                                        ? AppColors.warning
-                                        : dim,
+                                color: _deltaColor(
+                                  reactiveDeltas[log.id]?.lag,
+                                  AppColors.warning,
+                                ),
+                              ),
+                            ),
+                          ),
+                          DataCell(
+                            Text(
+                              _fmtReactiveDelta(reactiveDeltas[log.id]?.lead),
+                              style: TextStyle(
+                                fontWeight: FontWeight.w600,
+                                color: _deltaColor(
+                                  reactiveDeltas[log.id]?.lead,
+                                  AppColors.kpiPower,
+                                ),
                               ),
                             ),
                           ),

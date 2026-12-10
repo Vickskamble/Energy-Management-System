@@ -665,28 +665,34 @@ class _AnalysisContentState extends State<_AnalysisContent> {
 
   // ── rkVAh Lead/Lag with cumulative difference ─────────────────────────
   Widget _buildReactiveEnergy() {
-    final summary = ReactiveSummary.fromLogs(_filtered);
+    // Include the reading immediately before the selected period so the
+    // latest daily difference still has a previous reading to compare with.
+    final visibleMeters = _filtered.map((e) => e.meterName).toSet();
+    final cutoff = _filtered.isEmpty
+        ? null
+        : _filtered
+              .map((e) => e.loggedAt)
+              .reduce((a, b) => a.isAfter(b) ? a : b);
+    final history = _siteEntities.where(
+      (e) =>
+          visibleMeters.contains(e.meterName) &&
+          (cutoff == null || !e.loggedAt.isAfter(cutoff)),
+    );
+    final summary = ReactiveSummary.fromLogs(history);
     if (!summary.hasData) return const SizedBox.shrink();
 
-    final diffColor = summary.isLeading
-        ? AppColors.kpiPower
-        : summary.isLagging
-            ? AppColors.warning
-            : AppColors.success;
-    final statusText = summary.isLeading
-        ? 'Net leading — capacitor bank may be over-compensating. '
-            'Check the contactor and switching sequence.'
-        : summary.isLagging
-            ? 'Net lagging — inductive load is drawing reactive power. '
-                'Review capacitor health to avoid a PF penalty.'
-            : 'Lag and Lead registers are balanced.';
+    final statusText = summary.lagDelta == null && summary.leadDelta == null
+        ? 'Only one reading in this period — a daily difference needs a '
+            'previous reading.'
+        : 'Daily difference = latest reading − previous reading, calculated '
+            'separately for Lag and Lead (per meter).';
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         AppSectionHeader(
           title: 'Reactive Energy (rkVAh)',
-          subtitle: 'Cumulative meter registers · Lag − Lead difference',
+          subtitle: 'Latest registers and daily difference (current − previous)',
         ),
         const SizedBox(height: 8),
         AppCard(
@@ -699,19 +705,23 @@ class _AnalysisContentState extends State<_AnalysisContent> {
                 children: [
                   _reactiveValueTile(
                     'rkVAh Lag',
-                    summary.closingLag,
+                    summary.closingLag.toStringAsFixed(2),
                     AppColors.warning,
                   ),
                   _reactiveValueTile(
                     'rkVAh Lead',
-                    summary.closingLead,
+                    summary.closingLead.toStringAsFixed(2),
                     AppColors.kpiPower,
                   ),
                   _reactiveValueTile(
-                    'Cumulative Difference',
-                    summary.cumulativeDifference,
-                    diffColor,
-                    signed: true,
+                    'Δ Lag (last − prev)',
+                    _fmtReactiveDelta(summary.lagDelta),
+                    AppColors.warning,
+                  ),
+                  _reactiveValueTile(
+                    'Δ Lead (last − prev)',
+                    _fmtReactiveDelta(summary.leadDelta),
+                    AppColors.kpiPower,
                   ),
                 ],
               ),
@@ -720,18 +730,11 @@ class _AnalysisContentState extends State<_AnalysisContent> {
                 statusText,
                 style: TextStyle(fontSize: 11.5, color: _dimText),
               ),
-              const SizedBox(height: 8),
-              Text(
-                'Period change (open → close): '
-                'Lag ${_signedReactive(summary.periodLag)} · '
-                'Lead ${_signedReactive(summary.periodLead)} u',
-                style: TextStyle(fontSize: 11, color: _dimText),
-              ),
               if (summary.meters.length > 1) ...[
                 const Divider(height: 20),
                 for (final meter in summary.meters)
                   Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 3),
+                    padding: const EdgeInsets.symmetric(vertical: 4),
                     child: Row(
                       children: [
                         Expanded(
@@ -744,23 +747,24 @@ class _AnalysisContentState extends State<_AnalysisContent> {
                             overflow: TextOverflow.ellipsis,
                           ),
                         ),
-                        Text(
-                          'Lag ${meter.closingLag.toStringAsFixed(2)} · '
-                          'Lead ${meter.closingLead.toStringAsFixed(2)}',
-                          style: TextStyle(fontSize: 11, color: _dimText),
-                        ),
-                        const SizedBox(width: 10),
-                        Text(
-                          _signedReactive(meter.cumulativeDifference),
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w700,
-                            color: meter.cumulativeDifference < -0.005
-                                ? AppColors.kpiPower
-                                : meter.cumulativeDifference > 0.005
-                                    ? AppColors.warning
-                                    : AppColors.success,
-                          ),
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          children: [
+                            Text(
+                              'Lag ${meter.closingLag.toStringAsFixed(2)} · '
+                              'Lead ${meter.closingLead.toStringAsFixed(2)}',
+                              style: TextStyle(fontSize: 11, color: _dimText),
+                            ),
+                            const SizedBox(height: 1),
+                            Text(
+                              'ΔLag ${_fmtReactiveDelta(meter.lagDelta)} · '
+                              'ΔLead ${_fmtReactiveDelta(meter.leadDelta)}',
+                              style: const TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ],
                         ),
                       ],
                     ),
@@ -779,12 +783,7 @@ class _AnalysisContentState extends State<_AnalysisContent> {
     );
   }
 
-  Widget _reactiveValueTile(
-    String label,
-    double value,
-    Color color, {
-    bool signed = false,
-  }) {
+  Widget _reactiveValueTile(String label, String value, Color color) {
     return Container(
       constraints: const BoxConstraints(minWidth: 128),
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
@@ -802,7 +801,7 @@ class _AnalysisContentState extends State<_AnalysisContent> {
           ),
           const SizedBox(height: 2),
           Text(
-            signed ? _signedReactive(value) : value.toStringAsFixed(2),
+            value,
             style: TextStyle(
               fontSize: 16,
               fontWeight: FontWeight.w800,
@@ -815,8 +814,8 @@ class _AnalysisContentState extends State<_AnalysisContent> {
     );
   }
 
-  String _signedReactive(double value) =>
-      '${value > 0 ? '+' : ''}${value.toStringAsFixed(2)}';
+  String _fmtReactiveDelta(double? value) =>
+      value == null ? '—' : '${value > 0 ? '+' : ''}${value.toStringAsFixed(2)}';
 
   // ── Month-over-month comparison (Issue 5 / 4F) ────────────────────────
   Widget _buildMonthComparison() {

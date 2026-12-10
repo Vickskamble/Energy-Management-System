@@ -667,21 +667,35 @@ class PdfReportService {
       return inverted || pfDiverges ? 'FLAG' : 'OK';
     }
 
+    final deltaById = ReactiveSummary.dailyDeltasByLogId(logs);
+    final showReactive = deltaById.isNotEmpty;
+    final headers = <String>[
+      'Date',
+      'Meter',
+      'Consumed kWh',
+      'Consumed kVAh',
+      if (showReactive) ...['rkVAh dLag', 'rkVAh dLead'],
+      'PF',
+      'MD (kVA)',
+      'Est. Daily Cost (Rs.)',
+      'Status',
+    ];
+    final alignments = <int, pw.Alignment>{
+      for (var i = 0; i < headers.length; i++)
+        i: i <= 1
+            ? pw.Alignment.centerLeft
+            : i == headers.length - 1
+            ? pw.Alignment.center
+            : pw.Alignment.centerRight,
+    };
+
     return pw.TableHelper.fromTextArray(
-      headers: [
-        'Date',
-        'Meter',
-        'Consumed kWh',
-        'Consumed kVAh',
-        'PF',
-        'MD (kVA)',
-        'Est. Daily Cost (Rs.)',
-        'Status',
-      ],
+      headers: headers,
       data: sorted
           .map(
             (l) {
               final span = spanById[l.id] ?? 1;
+              final delta = deltaById[l.id];
               return [
                 span > 1
                     ? '${_fmtDate(l.loggedAt)}\n($span-day cumulative)'
@@ -689,6 +703,10 @@ class PdfReportService {
                 _meterLabel(l.meterName),
                 l.kwh.toStringAsFixed(1),
                 l.kvah.toStringAsFixed(1),
+                if (showReactive) ...[
+                  delta == null ? '-' : delta.lag.toStringAsFixed(1),
+                  delta == null ? '-' : delta.lead.toStringAsFixed(1),
+                ],
                 l.powerFactor.toStringAsFixed(3),
                 (l.mdRecorded * l.multiplyingFactor).toStringAsFixed(1),
                 l.estimatedBill.toStringAsFixed(0),
@@ -704,27 +722,9 @@ class PdfReportService {
       ),
       headerDecoration: const pw.BoxDecoration(color: PdfColors.blueGrey800),
       cellStyle: pw.TextStyle(fontSize: 7),
-      cellAlignments: {
-        0: pw.Alignment.centerLeft,
-        1: pw.Alignment.centerLeft,
-        2: pw.Alignment.centerRight,
-        3: pw.Alignment.centerRight,
-        4: pw.Alignment.centerRight,
-        5: pw.Alignment.centerRight,
-        6: pw.Alignment.centerRight,
-        7: pw.Alignment.center,
-      },
+      cellAlignments: alignments,
       border: pw.TableBorder.all(color: PdfColors.grey300, width: 0.5),
-      headerAlignments: {
-        0: pw.Alignment.centerLeft,
-        1: pw.Alignment.centerLeft,
-        2: pw.Alignment.centerRight,
-        3: pw.Alignment.centerRight,
-        4: pw.Alignment.centerRight,
-        5: pw.Alignment.centerRight,
-        6: pw.Alignment.centerRight,
-        7: pw.Alignment.center,
-      },
+      headerAlignments: alignments,
     );
   }
 
@@ -1231,13 +1231,9 @@ class PdfReportService {
 
   static pw.Widget _reactiveSection(List<EnergyLogEntity> logs) {
     final reactive = ReactiveSummary.fromLogs(logs);
-    final diffColor = reactive.isLeading
-        ? PdfColors.purple700
-        : reactive.isLagging
-            ? PdfColors.orange700
-            : PdfColors.green700;
     String signed(double value) =>
         '${value > 0 ? '+' : ''}${value.toStringAsFixed(2)}';
+    String deltaText(double? value) => value == null ? '-' : signed(value);
 
     return pw.Container(
       padding: const pw.EdgeInsets.all(10),
@@ -1262,31 +1258,17 @@ class PdfReportService {
             reactive.closingLead.toStringAsFixed(2),
           ),
           _infoRow(
-            'Cumulative Difference (Lag - Lead)',
-            signed(reactive.cumulativeDifference),
+            'Daily Difference - Lag (current - previous)',
+            deltaText(reactive.lagDelta),
           ),
-          pw.Row(
-            mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
-            children: [
-              pw.Text(
-                'Net status',
-                style: pw.TextStyle(fontSize: 8, color: PdfColors.grey700),
-              ),
-              pw.Text(
-                reactive.statusLabel,
-                style: pw.TextStyle(
-                  fontSize: 8,
-                  fontWeight: pw.FontWeight.bold,
-                  color: diffColor,
-                ),
-              ),
-            ],
+          _infoRow(
+            'Daily Difference - Lead (current - previous)',
+            deltaText(reactive.leadDelta),
           ),
           pw.SizedBox(height: 4),
           pw.Text(
-            'Period change (open to close): '
-            'Lag ${signed(reactive.periodLag)}, '
-            'Lead ${signed(reactive.periodLead)} raw units.',
+            'Daily difference is calculated separately for Lag and Lead as '
+            'the current reading minus the meter previous reading.',
             style: pw.TextStyle(fontSize: 7, color: PdfColors.grey700),
           ),
           if (reactive.meters.length > 1) ...[
@@ -1296,7 +1278,8 @@ class PdfReportService {
                 'Meter',
                 'rkVAh Lag',
                 'rkVAh Lead',
-                'Difference',
+                'Daily Delta Lag',
+                'Daily Delta Lead',
               ],
               data: [
                 for (final meter in reactive.meters)
@@ -1304,7 +1287,8 @@ class PdfReportService {
                     _meterLabel(meter.meterName),
                     meter.closingLag.toStringAsFixed(2),
                     meter.closingLead.toStringAsFixed(2),
-                    signed(meter.cumulativeDifference),
+                    deltaText(meter.lagDelta),
+                    deltaText(meter.leadDelta),
                   ],
               ],
               headerStyle: pw.TextStyle(
@@ -1321,6 +1305,7 @@ class PdfReportService {
                 1: pw.Alignment.centerRight,
                 2: pw.Alignment.centerRight,
                 3: pw.Alignment.centerRight,
+                4: pw.Alignment.centerRight,
               },
               border: pw.TableBorder.all(
                 color: PdfColors.grey300,
