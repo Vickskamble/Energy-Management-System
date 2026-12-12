@@ -108,7 +108,9 @@ class EnergyBloc extends Bloc<EnergyEvent, EnergyState> {
         _validateConsumedValues(consumedKwh, consumedKvah);
       }
 
-      // ── Step 3: Duplicate guard — one reading per meter per day ─────────
+      // ── Step 3: Duplicate guard — same meter, same date AND time ────────
+      // Multiple readings per day are allowed (ToD / shift entry); only an
+      // exact timestamp clash is a duplicate.
       final duplicate = await _repository.findDuplicateReading(
         event.meterName.trim(),
         event.loggedAt,
@@ -116,10 +118,11 @@ class EnergyBloc extends Bloc<EnergyEvent, EnergyState> {
       if (duplicate != null) {
         final d = duplicate.loggedAt;
         throw ValidationException(
-          'A reading for "${event.meterName.trim()}" already exists on '
-          '${d.day.toString().padLeft(2, '0')}/${d.month.toString().padLeft(2, '0')}/${d.year}. '
-          'Only one entry per date is allowed — edit the existing entry '
-          'instead of adding a duplicate.',
+          'A reading for "${event.meterName.trim()}" already exists at '
+          '${d.day.toString().padLeft(2, '0')}/${d.month.toString().padLeft(2, '0')}/${d.year} '
+          '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}. '
+          'Pick a different time (multiple readings per day are allowed) or '
+          'edit the existing entry.',
         );
       }
 

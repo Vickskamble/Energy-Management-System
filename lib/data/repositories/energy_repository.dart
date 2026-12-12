@@ -74,19 +74,20 @@ class EnergyRepository {
     return _remote.updateMfForMeter(meterName, newMf);
   }
 
-  /// Check for a duplicate reading on the SAME calendar date (same meter).
-  /// One entry per meter per day — the previous reading for a day is the
-  /// reading recorded on an earlier day, so a second entry on the same date
-  /// would corrupt the consumption chain.
+  /// Check for a duplicate reading at the SAME date **and time** (same meter).
+  ///
+  /// Multiple readings per day are allowed — that is the ToD / shift model
+  /// (e.g. 06:00, 09:00, 17:00, 24:00 zone boundaries). Only the exact same
+  /// timestamp is treated as a double-submit, because [getPreviousCumulative]
+  /// resolves the previous reading as the latest one *strictly before* the new
+  /// timestamp — so several entries in one day each get their own interval.
   Future<EnergyLogEntity?> findDuplicateReading(
     String meterName,
     DateTime loggedAt,
   ) async {
-    final dayStart = DateTime(loggedAt.year, loggedAt.month, loggedAt.day);
-    final dayEnd = dayStart.add(const Duration(days: 1));
     final models = await _remote.fetchLogs(
-      from: dayStart,
-      to: dayEnd,
+      from: loggedAt,
+      to: loggedAt.add(const Duration(seconds: 1)),
       meterName: meterName,
       limit: 1,
     );
@@ -94,11 +95,31 @@ class EnergyRepository {
     return models.first.toEntity();
   }
 
+  /// All readings already recorded for a meter on one calendar day
+  /// (oldest first) — used by the entry form to show how many entries the
+  /// day already has, so the next ToD slot is easy to add.
+  Future<List<EnergyLogEntity>> getReadingsForDay(
+    String meterName,
+    DateTime day,
+  ) async {
+    final dayStart = DateTime(day.year, day.month, day.day);
+    final models = await _remote.fetchLogs(
+      from: dayStart,
+      to: dayStart.add(const Duration(days: 1)),
+      meterName: meterName,
+      limit: 50,
+    );
+    final entities = models.map((m) => m.toEntity()).toList()
+      ..sort((a, b) => a.loggedAt.compareTo(b.loggedAt));
+    return entities;
+  }
+
   /// Bulk-save imported readings directly to the cloud.
   ///
-  /// Dedupes against existing rows for the same (meter, date) window to avoid
-  /// duplicate readings from double-submit or repeated imports
-  /// (SECURITY.md gap G7). Returns the number of rows actually inserted.
+  /// Dedupes against existing rows at the exact same (meter, timestamp) to
+  /// avoid double-submit or repeated imports (SECURITY.md gap G7). Multiple
+  /// readings per day are kept — a ToD import with 06:00/09:00/17:00/24:00
+  /// rows imports all four. Returns the number of rows actually inserted.
   Future<int> bulkSaveReadings(List<EnergyLogModel> models) async {
     if (models.isEmpty) return 0;
     _ensureOnline();

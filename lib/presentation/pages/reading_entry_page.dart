@@ -14,6 +14,7 @@ import '../../core/widgets/app_states.dart';
 import '../../data/models/meter_model.dart';
 import '../../data/repositories/energy_repository.dart';
 import '../../data/repositories/meter_repository.dart';
+import '../../domain/entities/energy_log_entity.dart';
 import '../bloc/energy_bloc.dart';
 import '../bloc/energy_event.dart';
 import '../bloc/energy_state.dart';
@@ -54,6 +55,11 @@ class ReadingEntryPageState extends State<ReadingEntryPage> {
   double _prevCumulativeKwh = 0;
   double _prevCumulativeKvah = 0;
   bool _prevFetchFailed = false;
+
+  /// Readings already stored for the selected meter on the selected date —
+  /// multiple per day are allowed (ToD / shift entry), so the form shows which
+  /// slots are already filled.
+  List<EnergyLogEntity> _dayReadings = const [];
 
   /// True when the user has typed values or changed the date — used by the
   /// navigation hub to warn before switching away and discarding the form.
@@ -186,11 +192,14 @@ class ReadingEntryPageState extends State<ReadingEntryPage> {
         meterName,
         _loggedAt,
       );
+      // Same-day entries are allowed (ToD slots) — show what already exists.
+      final dayLogs = await energyRepo.getReadingsForDay(meterName, _loggedAt);
       if (mounted) {
         setState(() {
           _prevCumulativeKwh = prev.kwh;
           _prevCumulativeKvah = prev.kvah;
           _prevFetchFailed = false;
+          _dayReadings = dayLogs;
         });
       }
     } catch (_) {
@@ -226,6 +235,21 @@ class ReadingEntryPageState extends State<ReadingEntryPage> {
     _fetchPreviousReading(_selectedMeter);
   }
 
+  /// Jump the reading time to a MSEDCL ToD zone boundary (same date).
+  /// Zone A ends 06:00, B 09:00, C 17:00 — D ends at 24:00, which is entered
+  /// as 00:00 on the next date.
+  void _setTodTime(int hour) {
+    setState(() {
+      _loggedAt = DateTime(
+        _loggedAt.year,
+        _loggedAt.month,
+        _loggedAt.day,
+        hour,
+      );
+    });
+    _fetchPreviousReading(_selectedMeter);
+  }
+
   void _clearForm() {
     _formKey.currentState?.reset();
     _currentKwhCtrl.clear();
@@ -241,11 +265,14 @@ class ReadingEntryPageState extends State<ReadingEntryPage> {
     _exportKvahCtrl.clear();
     _generationKwhCtrl.clear();
     setState(() {
-      _loggedAt = DateTime.now();
+      // Keep the selected meter AND date so the next ToD slot of the same day
+      // can be entered immediately (multiple readings per day). The time is
+      // left as-is, so an accidental re-save hits the duplicate guard instead
+      // of silently doubling the consumption chain.
       _prevCumulativeKwh = 0;
       _prevCumulativeKvah = 0;
+      _dayReadings = const [];
       if (_meters.isNotEmpty) {
-        _selectedMeter = _meters.first.name;
         _fetchPreviousReading(_selectedMeter);
       }
     });
@@ -505,46 +532,138 @@ class ReadingEntryPageState extends State<ReadingEntryPage> {
                       ),
                       const SizedBox(height: 12),
                       AppCard(
-                        child: Row(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Icon(
-                              Icons.event,
-                              size: 20,
-                              color: AppColors.dim(context),
+                            Row(
+                              children: [
+                                Icon(
+                                  Icons.event,
+                                  size: 20,
+                                  color: AppColors.dim(context),
+                                ),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        'Reading Date & Time',
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          color: AppColors.dim(context),
+                                        ),
+                                      ),
+                                      const SizedBox(height: 2),
+                                      Text(
+                                        DateFormat('dd/MM/yyyy, hh:mm a')
+                                            .format(_loggedAt),
+                                        style: const TextStyle(
+                                          fontSize: 14,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                TextButton.icon(
+                                  onPressed: _pickDateTime,
+                                  icon: const Icon(
+                                    Icons.edit_calendar_outlined,
+                                    size: 18,
+                                  ),
+                                  label: const Text('Change'),
+                                ),
+                              ],
                             ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    'Reading Date & Time',
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      color: AppColors.dim(context),
-                                    ),
-                                  ),
-                                  const SizedBox(height: 2),
-                                  Text(
-                                    DateFormat('dd/MM/yyyy, hh:mm a').format(
-                                      _loggedAt,
-                                    ),
-                                    style: const TextStyle(
-                                      fontSize: 14,
-                                      fontWeight: FontWeight.w600,
-                                    ),
-                                  ),
-                                ],
+                            const Divider(height: 20),
+                            Text(
+                              'ToD entry — multiple readings per day allowed. '
+                              'Each reading is measured from the previous one, '
+                              'so a 06:00 / 09:00 / 17:00 / 24:00 set splits '
+                              'the day correctly.',
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                height: 1.45,
+                                color: AppColors.dim(context),
                               ),
                             ),
-                            TextButton.icon(
-                              onPressed: _pickDateTime,
-                              icon: const Icon(
-                                Icons.edit_calendar_outlined,
-                                size: 18,
-                              ),
-                              label: const Text('Change'),
+                            const SizedBox(height: 8),
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 6,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                for (final slot in const [
+                                  (label: 'A ends 06:00', hour: 6),
+                                  (label: 'B ends 09:00', hour: 9),
+                                  (label: 'C ends 17:00', hour: 17),
+                                ])
+                                  ChoiceChip(
+                                    label: Text(
+                                      slot.label,
+                                      style: const TextStyle(fontSize: 11.5),
+                                    ),
+                                    selected:
+                                        _loggedAt.hour == slot.hour &&
+                                        _loggedAt.minute == 0,
+                                    onSelected: (_) => _setTodTime(slot.hour),
+                                    visualDensity: VisualDensity.compact,
+                                    materialTapTargetSize:
+                                        MaterialTapTargetSize.shrinkWrap,
+                                  ),
+                              ],
                             ),
+                            const SizedBox(height: 6),
+                            Text(
+                              'The Zone D (17–24) reading is entered at 00:00 '
+                              'on the next date.',
+                              style: TextStyle(
+                                fontSize: 11,
+                                color: AppColors.dim(context),
+                              ),
+                            ),
+                            if (_dayReadings.isNotEmpty) ...[
+                              const SizedBox(height: 10),
+                              Container(
+                                padding: const EdgeInsets.all(10),
+                                decoration: BoxDecoration(
+                                  color: AppColors.success.withValues(
+                                    alpha: 0.08,
+                                  ),
+                                  borderRadius: BorderRadius.circular(8),
+                                  border: Border.all(
+                                    color: AppColors.success.withValues(
+                                      alpha: 0.3,
+                                    ),
+                                  ),
+                                ),
+                                child: Row(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.start,
+                                  children: [
+                                    const Icon(
+                                      Icons.check_circle_outline,
+                                      size: 16,
+                                      color: AppColors.success,
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: Text(
+                                        'Is din ki ${_dayReadings.length} '
+                                        'reading(s) already saved: '
+                                        '${_dayReadings.map((e) => DateFormat('HH:mm').format(e.loggedAt)).join(', ')}',
+                                        style: const TextStyle(
+                                          fontSize: 11.5,
+                                          fontWeight: FontWeight.w500,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
                           ],
                         ),
                       ),

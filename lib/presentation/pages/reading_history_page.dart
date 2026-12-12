@@ -265,13 +265,41 @@ class _ReadingHistoryPageState extends State<ReadingHistoryPage> {
       return;
     }
     try {
-      await ExportService().exportCsv(logs);
+      await ExportService().exportCsv(
+        logs,
+        deltas: ReactiveSummary.dailyDeltasByLogId(_filteredByMeter),
+      );
     } catch (e) {
       AppLogger.e('CSV export failed', e);
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: const Text('CSV export failed. Please try again.'),
+          backgroundColor: Colors.red.shade700,
+        ),
+      );
+    }
+  }
+
+  Future<void> _exportExcel() async {
+    final logs = _filtered;
+    if (logs.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('No readings to export')),
+      );
+      return;
+    }
+    try {
+      await ExportService().exportXlsx(
+        logs,
+        deltas: ReactiveSummary.dailyDeltasByLogId(_filteredByMeter),
+      );
+    } catch (e) {
+      AppLogger.e('Excel export failed', e);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: const Text('Excel export failed. Please try again.'),
           backgroundColor: Colors.red.shade700,
         ),
       );
@@ -313,6 +341,11 @@ class _ReadingHistoryPageState extends State<ReadingHistoryPage> {
             tooltip: 'Export PDF',
             icon: const Icon(Icons.picture_as_pdf_outlined),
             onPressed: _exportPdf,
+          ),
+          IconButton(
+            tooltip: 'Export Excel (.xlsx)',
+            icon: const Icon(Icons.grid_on_rounded),
+            onPressed: _exportExcel,
           ),
           IconButton(
             tooltip: 'Export CSV',
