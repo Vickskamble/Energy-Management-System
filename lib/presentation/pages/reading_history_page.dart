@@ -15,6 +15,7 @@ import '../../data/repositories/energy_repository.dart';
 import '../../domain/entities/energy_log_entity.dart';
 import '../bloc/energy_bloc.dart';
 import '../bloc/energy_event.dart';
+import '../widgets/reading_history_card.dart';
 
 class ReadingHistoryPage extends StatefulWidget {
   const ReadingHistoryPage({super.key});
@@ -408,53 +409,70 @@ class _ReadingHistoryPageState extends State<ReadingHistoryPage> {
               _reactiveSummaryBar(reactive, dim),
             ],
             const SizedBox(height: 8),
-            AppCard(
-              padding: EdgeInsets.zero,
-              child: SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: DataTable(
-                  showCheckboxColumn: false,
-                  headingRowHeight: 40,
-                  dataRowMinHeight: 46,
-                  dataRowMaxHeight: 52,
-                  columnSpacing: 18,
-                  horizontalMargin: 12,
-                  columns: const [
-                    DataColumn(
-                      label: Text('Date & Time'),
-                      tooltip: 'Reading date and time — several readings per '
-                          'day are allowed (ToD slots)',
+            if (MediaQuery.of(context).size.width < 600)
+              // Narrow screens: cards, because a 15-column table clips text.
+              Column(
+                children: [
+                  for (final log in visible)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 10),
+                      child: ReadingHistoryCard(
+                        log: log,
+                        delta: reactiveDeltas[log.id],
+                        onTap: () => _showEditDialog(log),
+                        onDelete: () => _confirmDelete(log),
+                      ),
                     ),
-                    DataColumn(label: Text('Meter')),
-                    DataColumn(label: Text('kWh'), numeric: true),
-                    DataColumn(label: Text('kVAh'), numeric: true),
-                    DataColumn(label: Text('rkVAh Lag'), numeric: true),
-                    DataColumn(label: Text('rkVAh Lead'), numeric: true),
-                    DataColumn(
-                      label: Text('Δ rkVAh Lag'),
-                      numeric: true,
-                      tooltip: 'Current rkVAh Lag − previous reading',
-                    ),
-                    DataColumn(
-                      label: Text('Δ rkVAh Lead'),
-                      numeric: true,
-                      tooltip: 'Current rkVAh Lead − previous reading',
-                    ),
-                    DataColumn(label: Text('PF'), numeric: true),
-                    DataColumn(label: Text('MD'), numeric: true),
-                    DataColumn(label: Text('Cur kWh'), numeric: true),
-                    DataColumn(label: Text('Cur kVAh'), numeric: true),
-                    DataColumn(label: Text('MF'), numeric: true),
-                    DataColumn(label: Text('Bill (Rs)'), numeric: true),
-                    DataColumn(label: Text('')),
-                  ],
-                  rows: [
-                    for (final log in visible)
-                      _readingRow(log, reactiveDeltas),
-                  ],
+                ],
+              )
+            else
+              AppCard(
+                padding: EdgeInsets.zero,
+                child: SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: DataTable(
+                    showCheckboxColumn: false,
+                    headingRowHeight: 40,
+                    dataRowMinHeight: 40,
+                    dataRowMaxHeight: 44,
+                    columnSpacing: 18,
+                    horizontalMargin: 12,
+                    columns: const [
+                      DataColumn(
+                        label: Text('Date & Time'),
+                        tooltip: 'Reading date and time — several readings per '
+                            'day are allowed (ToD slots)',
+                      ),
+                      DataColumn(label: Text('Meter')),
+                      DataColumn(label: Text('kWh'), numeric: true),
+                      DataColumn(label: Text('kVAh'), numeric: true),
+                      DataColumn(label: Text('rkVAh Lag'), numeric: true),
+                      DataColumn(label: Text('rkVAh Lead'), numeric: true),
+                      DataColumn(
+                        label: Text('Δ rkVAh Lag'),
+                        numeric: true,
+                        tooltip: 'Current rkVAh Lag − previous reading',
+                      ),
+                      DataColumn(
+                        label: Text('Δ rkVAh Lead'),
+                        numeric: true,
+                        tooltip: 'Current rkVAh Lead − previous reading',
+                      ),
+                      DataColumn(label: Text('PF'), numeric: true),
+                      DataColumn(label: Text('MD'), numeric: true),
+                      DataColumn(label: Text('Cur kWh'), numeric: true),
+                      DataColumn(label: Text('Cur kVAh'), numeric: true),
+                      DataColumn(label: Text('MF'), numeric: true),
+                      DataColumn(label: Text('Bill (Rs)'), numeric: true),
+                      DataColumn(label: Text('')),
+                    ],
+                    rows: [
+                      for (final log in visible)
+                        _readingRow(log, reactiveDeltas),
+                    ],
+                  ),
                 ),
               ),
-            ),
             if (_visibleCount < filtered.length)
               Padding(
                 padding: const EdgeInsets.only(top: 12),
@@ -492,27 +510,13 @@ class _ReadingHistoryPageState extends State<ReadingHistoryPage> {
           : WidgetStatePropertyAll<Color>(tint.withValues(alpha: 0.08)),
       cells: [
         DataCell(
-          Column(
-            mainAxisSize: MainAxisSize.min,
-            mainAxisAlignment: MainAxisAlignment.center,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                DateFormat('dd-MM-yyyy').format(log.loggedAt),
-                style: const TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-              Text(
-                DateFormat('HH:mm').format(log.loggedAt),
-                style: TextStyle(
-                  fontSize: 11,
-                  color: AppColors.dim(context),
-                  fontFeatures: const [FontFeature.tabularFigures()],
-                ),
-              ),
-            ],
+          Text(
+            DateFormat('dd-MM-yyyy · HH:mm').format(log.loggedAt),
+            style: const TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              fontFeatures: [FontFeature.tabularFigures()],
+            ),
           ),
         ),
         DataCell(Text(log.meterName)),
