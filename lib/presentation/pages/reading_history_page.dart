@@ -415,12 +415,16 @@ class _ReadingHistoryPageState extends State<ReadingHistoryPage> {
                 child: DataTable(
                   showCheckboxColumn: false,
                   headingRowHeight: 40,
-                  dataRowMinHeight: 40,
-                  dataRowMaxHeight: 44,
+                  dataRowMinHeight: 46,
+                  dataRowMaxHeight: 52,
                   columnSpacing: 18,
                   horizontalMargin: 12,
                   columns: const [
-                    DataColumn(label: Text('Date')),
+                    DataColumn(
+                      label: Text('Date & Time'),
+                      tooltip: 'Reading date and time — several readings per '
+                          'day are allowed (ToD slots)',
+                    ),
                     DataColumn(label: Text('Meter')),
                     DataColumn(label: Text('kWh'), numeric: true),
                     DataColumn(label: Text('kVAh'), numeric: true),
@@ -487,7 +491,30 @@ class _ReadingHistoryPageState extends State<ReadingHistoryPage> {
           ? null
           : WidgetStatePropertyAll<Color>(tint.withValues(alpha: 0.08)),
       cells: [
-        DataCell(Text(DateFormat('dd-MM-yyyy').format(log.loggedAt))),
+        DataCell(
+          Column(
+            mainAxisSize: MainAxisSize.min,
+            mainAxisAlignment: MainAxisAlignment.center,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                DateFormat('dd-MM-yyyy').format(log.loggedAt),
+                style: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              Text(
+                DateFormat('HH:mm').format(log.loggedAt),
+                style: TextStyle(
+                  fontSize: 11,
+                  color: AppColors.dim(context),
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+            ],
+          ),
+        ),
         DataCell(Text(log.meterName)),
         DataCell(Text((log.kwh * log.multiplyingFactor).toStringAsFixed(2))),
         DataCell(Text((log.kvah * log.multiplyingFactor).toStringAsFixed(2))),
