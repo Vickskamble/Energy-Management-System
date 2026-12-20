@@ -19,6 +19,10 @@
   <meta charset="UTF-8">
   <meta content="IE=Edge" http-equiv="X-UA-Compatible">
   <meta name="description" content="Energy Management System - track consumption, demand, power factor and monthly bills">
+  <!-- Never let mobile browsers reuse a stale app shell after a deploy. -->
+  <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+  <meta http-equiv="Pragma" content="no-cache">
+  <meta http-equiv="Expires" content="0">
 
   <!-- iOS meta tags & icons -->
   <meta name="mobile-web-app-capable" content="yes">
@@ -33,14 +37,58 @@
   <link rel="manifest" href="manifest.json">
 </head>
 <body>
-  <!--
-    You can customize the "flutter_bootstrap.js" script.
-    This is useful to provide a custom configuration to the Flutter loader
-    or to give the user feedback during the initialization process.
+  <script>
+    (function () {
+      var BUILD_ID_KEY = 'ems_web_build_id';
 
-    For more details:
-    * https://docs.flutter.dev/platform-integration/web/initialization
-  -->
-  <script src="flutter_bootstrap.js" async></script>
+      // Remove any legacy service worker and cached responses so an old build
+      // can never keep being served on mobile after a new deploy.
+      try {
+        if ('serviceWorker' in navigator && navigator.serviceWorker.getRegistrations) {
+          navigator.serviceWorker.getRegistrations().then(function (registrations) {
+            registrations.forEach(function (registration) {
+              registration.unregister();
+            });
+          }).catch(function () {});
+        }
+        if ('caches' in window) {
+          caches.keys().then(function (keys) {
+            keys.forEach(function (key) { caches.delete(key); });
+          }).catch(function () {});
+        }
+      } catch (e) {}
+
+      function start(buildId) {
+        window.__EMS_BUILD_ID__ = buildId || String(Date.now());
+        var script = document.createElement('script');
+        script.src = 'flutter_bootstrap.js?v=' + encodeURIComponent(window.__EMS_BUILD_ID__);
+        script.async = true;
+        document.body.appendChild(script);
+      }
+
+      var cached = null;
+      try { cached = localStorage.getItem(BUILD_ID_KEY); } catch (e) {}
+
+      // Ask the server for the current build id (never cached). If it changed,
+      // drop local caches and reload once with the new id so main.dart.js and
+      // flutter_bootstrap.js cannot come from an older build.
+      fetch('.last_build_id?t=' + Date.now(), { cache: 'no-store' })
+        .then(function (res) { return res.ok ? res.text() : ''; })
+        .then(function (text) {
+          var id = (text || '').trim();
+          if (!id) { start(cached); return; }
+          if (cached && cached !== id) {
+            try { localStorage.setItem(BUILD_ID_KEY, id); } catch (e) {}
+            var url = new URL(window.location.href);
+            url.searchParams.set('v', id);
+            window.location.replace(url.toString());
+            return;
+          }
+          try { localStorage.setItem(BUILD_ID_KEY, id); } catch (e) {}
+          start(id);
+        })
+        .catch(function () { start(cached); });
+    })();
+  </script>
 </body>
 </html>
