@@ -13,7 +13,7 @@ import 'data/repositories/meter_repository.dart';
 import 'presentation/auth_bloc/auth_bloc.dart';
 import 'presentation/bloc/energy_bloc.dart';
 import 'presentation/pages/login_page.dart';
-import 'presentation/pages/main_navigation_hub.dart';
+import 'presentation/pages/industry_gate.dart';
 
 void _logRenderError(FlutterErrorDetails details) {
   try {
@@ -176,7 +176,7 @@ class _AppEntryState extends State<_AppEntry> {
               AppAuthRegisterSuccess() ||
               AppAuthPasswordResetSent() ||
               AppAuthError _ => const LoginPage(),
-              AppAuthAuthenticated() => MainNavigationHub(
+              AppAuthAuthenticated() => IndustryGate(
                 onToggleTheme: widget.onToggleTheme,
                 isDark: widget.themeMode == ThemeMode.dark,
               ),

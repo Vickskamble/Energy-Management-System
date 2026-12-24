@@ -5,6 +5,7 @@ import '../theme/app_spacing.dart';
 class AppTopBar extends StatelessWidget implements PreferredSizeWidget {
   final String title;
   final String? subtitle;
+  final String? companyName;
   final Widget? leading;
   final List<Widget>? actions;
   final bool showSearch;
@@ -18,6 +19,7 @@ class AppTopBar extends StatelessWidget implements PreferredSizeWidget {
     super.key,
     required this.title,
     this.subtitle,
+    this.companyName,
     this.leading,
     this.actions,
     this.showSearch = false,
@@ -60,7 +62,18 @@ class AppTopBar extends StatelessWidget implements PreferredSizeWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(title, style: Theme.of(context).textTheme.titleLarge),
-                if (subtitle != null)
+                if (companyName != null && companyName!.isNotEmpty)
+                  Text(
+                    companyName!,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w500,
+                      color: AppColors.dim(context),
+                    ),
+                  )
+                else if (subtitle != null)
                   Text(
                     subtitle!,
                     style: TextStyle(

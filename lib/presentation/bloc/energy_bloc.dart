@@ -182,6 +182,8 @@ class EnergyBloc extends Bloc<EnergyEvent, EnergyState> {
         exportKwh: event.exportKwh,
         exportKvah: event.exportKvah,
         generationKwh: event.generationKwh,
+        turbineKwh: event.turbineKwh,
+        turbineExportKwh: event.turbineExportKwh,
         mdValues: event.mdValues,
       );
 

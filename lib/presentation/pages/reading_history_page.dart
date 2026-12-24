@@ -329,6 +329,7 @@ class _ReadingHistoryPageState extends State<ReadingHistoryPage> {
       ),
     );
     final reactiveDeltas = ReactiveSummary.dailyDeltasByLogId(_filteredByMeter);
+    final hasRenewable = visible.any(_hasRenewable);
 
     return Scaffold(
       appBar: AppBar(
@@ -437,38 +438,41 @@ class _ReadingHistoryPageState extends State<ReadingHistoryPage> {
                     dataRowMaxHeight: 44,
                     columnSpacing: 18,
                     horizontalMargin: 12,
-                    columns: const [
-                      DataColumn(
+                    columns: [
+                      const DataColumn(
                         label: Text('Date & Time'),
                         tooltip: 'Reading date and time — several readings per '
                             'day are allowed (ToD slots)',
                       ),
-                      DataColumn(label: Text('Meter')),
-                      DataColumn(label: Text('kWh'), numeric: true),
-                      DataColumn(label: Text('kVAh'), numeric: true),
-                      DataColumn(label: Text('rkVAh Lag'), numeric: true),
-                      DataColumn(label: Text('rkVAh Lead'), numeric: true),
-                      DataColumn(
+                      const DataColumn(label: Text('Meter')),
+                      const DataColumn(label: Text('Type')),
+                      if (hasRenewable)
+                        const DataColumn(label: Text('Solar / Turbine')),
+                      const DataColumn(label: Text('kWh'), numeric: true),
+                      const DataColumn(label: Text('kVAh'), numeric: true),
+                      const DataColumn(label: Text('rkVAh Lag'), numeric: true),
+                      const DataColumn(label: Text('rkVAh Lead'), numeric: true),
+                      const DataColumn(
                         label: Text('Δ rkVAh Lag'),
                         numeric: true,
                         tooltip: 'Current rkVAh Lag − previous reading',
                       ),
-                      DataColumn(
+                      const DataColumn(
                         label: Text('Δ rkVAh Lead'),
                         numeric: true,
                         tooltip: 'Current rkVAh Lead − previous reading',
                       ),
-                      DataColumn(label: Text('PF'), numeric: true),
-                      DataColumn(label: Text('MD'), numeric: true),
-                      DataColumn(label: Text('Cur kWh'), numeric: true),
-                      DataColumn(label: Text('Cur kVAh'), numeric: true),
-                      DataColumn(label: Text('MF'), numeric: true),
-                      DataColumn(label: Text('Bill (Rs)'), numeric: true),
-                      DataColumn(label: Text('')),
+                      const DataColumn(label: Text('PF'), numeric: true),
+                      const DataColumn(label: Text('MD'), numeric: true),
+                      const DataColumn(label: Text('Cur kWh'), numeric: true),
+                      const DataColumn(label: Text('Cur kVAh'), numeric: true),
+                      const DataColumn(label: Text('MF'), numeric: true),
+                      const DataColumn(label: Text('Bill (Rs)'), numeric: true),
+                      const DataColumn(label: Text('')),
                     ],
                     rows: [
                       for (final log in visible)
-                        _readingRow(log, reactiveDeltas),
+                        _readingRow(log, reactiveDeltas, hasRenewable),
                     ],
                   ),
                 ),
@@ -490,9 +494,42 @@ class _ReadingHistoryPageState extends State<ReadingHistoryPage> {
     );
   }
 
+  bool _hasRenewable(EnergyLogEntity log) =>
+      log.exportKwh != null ||
+      log.generationKwh != null ||
+      log.turbineKwh != null ||
+      log.turbineExportKwh != null;
+
+  String _meterType(EnergyLogEntity log) {
+    final isSolar = log.generationKwh != null || log.exportKwh != null;
+    final isTurbine = log.turbineKwh != null || log.turbineExportKwh != null;
+    if (isSolar && isTurbine) return 'Solar + Turbine';
+    if (isSolar) return 'Solar';
+    if (isTurbine) return 'Turbine';
+    return 'Grid';
+  }
+
+  String _renewableSummary(EnergyLogEntity log) {
+    String fmt(double? v) => v?.toStringAsFixed(1) ?? '-';
+    final parts = <String>[];
+    if (log.generationKwh != null || log.exportKwh != null) {
+      parts.add(
+        'Solar gen ${fmt(log.generationKwh)} · exp ${fmt(log.exportKwh)}',
+      );
+    }
+    if (log.turbineKwh != null || log.turbineExportKwh != null) {
+      parts.add(
+        'Turbine gen ${fmt(log.turbineKwh)} · '
+        'exp ${fmt(log.turbineExportKwh)}',
+      );
+    }
+    return parts.join('\n');
+  }
+
   DataRow _readingRow(
     EnergyLogEntity log,
     Map<String, ReactiveDailyDelta> deltas,
+    bool hasRenewable,
   ) {
     final delta = deltas[log.id];
     final issue = delta?.isDataIssue ?? false;
@@ -520,6 +557,8 @@ class _ReadingHistoryPageState extends State<ReadingHistoryPage> {
           ),
         ),
         DataCell(Text(log.meterName)),
+        DataCell(Text(_meterType(log))),
+        if (hasRenewable) DataCell(Text(_renewableSummary(log))),
         DataCell(Text((log.kwh * log.multiplyingFactor).toStringAsFixed(2))),
         DataCell(Text((log.kvah * log.multiplyingFactor).toStringAsFixed(2))),
         DataCell(Text(log.rkvarhLag.toStringAsFixed(2))),
@@ -779,6 +818,36 @@ class _ReadingHistoryPageState extends State<ReadingHistoryPage> {
           : '',
     );
     final formKey = GlobalKey<FormState>();
+    final exportKwhCtrl = TextEditingController(
+      text: log.exportKwh == null ? '' : log.exportKwh!.toStringAsFixed(2),
+    );
+    final exportKvahCtrl = TextEditingController(
+      text: log.exportKvah == null ? '' : log.exportKvah!.toStringAsFixed(2),
+    );
+    final generationKwhCtrl = TextEditingController(
+      text: log.generationKwh == null
+          ? ''
+          : log.generationKwh!.toStringAsFixed(2),
+    );
+    final turbineKwhCtrl = TextEditingController(
+      text: log.turbineKwh == null ? '' : log.turbineKwh!.toStringAsFixed(2),
+    );
+    final turbineExportKwhCtrl = TextEditingController(
+      text: log.turbineExportKwh == null
+          ? ''
+          : log.turbineExportKwh!.toStringAsFixed(2),
+    );
+    final showSolarEdit =
+        AppConfig.hasSolar &&
+        (log.meterName.trim().toLowerCase().contains('solar') ||
+            log.exportKwh != null ||
+            log.generationKwh != null);
+    final showTurbineEdit =
+        AppConfig.hasTurbine &&
+        (log.meterName.trim().toLowerCase().contains('turbine') ||
+            log.meterName.trim().toLowerCase().contains('wind') ||
+            log.turbineKwh != null ||
+            log.turbineExportKwh != null);
 
     await showDialog<void>(
       context: context,
@@ -956,6 +1025,93 @@ class _ReadingHistoryPageState extends State<ReadingHistoryPage> {
                       ],
                     ),
                     const SizedBox(height: 12),
+                    if (showSolarEdit) ...[
+                      Row(
+                        children: [
+                          Expanded(
+                            child: TextFormField(
+                              controller: exportKwhCtrl,
+                              decoration: const InputDecoration(
+                                labelText: 'Export kWh',
+                                prefixIcon: Icon(Icons.solar_power_outlined),
+                              ),
+                              keyboardType: TextInputType.number,
+                              validator: (v) {
+                                if (v == null || v.trim().isEmpty) return null;
+                                return double.tryParse(v.trim()) == null
+                                    ? 'Enter a valid number'
+                                    : null;
+                              },
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: TextFormField(
+                              controller: exportKvahCtrl,
+                              decoration: const InputDecoration(
+                                labelText: 'Export kVAh',
+                                prefixIcon: Icon(Icons.solar_power_outlined),
+                              ),
+                              keyboardType: TextInputType.number,
+                              validator: (v) {
+                                if (v == null || v.trim().isEmpty) return null;
+                                return double.tryParse(v.trim()) == null
+                                    ? 'Enter a valid number'
+                                    : null;
+                              },
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      TextFormField(
+                        controller: generationKwhCtrl,
+                        decoration: const InputDecoration(
+                          labelText: 'Solar Generation kWh',
+                          prefixIcon: Icon(Icons.bolt_outlined),
+                        ),
+                        keyboardType: TextInputType.number,
+                        validator: (v) {
+                          if (v == null || v.trim().isEmpty) return null;
+                          return double.tryParse(v.trim()) == null
+                              ? 'Enter a valid number'
+                              : null;
+                        },
+                      ),
+                      const SizedBox(height: 12),
+                    ],
+                    if (showTurbineEdit) ...[
+                      TextFormField(
+                        controller: turbineKwhCtrl,
+                        decoration: const InputDecoration(
+                          labelText: 'Turbine Generation kWh',
+                          prefixIcon: Icon(Icons.air),
+                        ),
+                        keyboardType: TextInputType.number,
+                        validator: (v) {
+                          if (v == null || v.trim().isEmpty) return null;
+                          return double.tryParse(v.trim()) == null
+                              ? 'Enter a valid number'
+                              : null;
+                        },
+                      ),
+                      const SizedBox(height: 12),
+                      TextFormField(
+                        controller: turbineExportKwhCtrl,
+                        decoration: const InputDecoration(
+                          labelText: 'Turbine Export kWh',
+                          prefixIcon: Icon(Icons.sync),
+                        ),
+                        keyboardType: TextInputType.number,
+                        validator: (v) {
+                          if (v == null || v.trim().isEmpty) return null;
+                          return double.tryParse(v.trim()) == null
+                              ? 'Enter a valid number'
+                              : null;
+                        },
+                      ),
+                      const SizedBox(height: 12),
+                    ],
                     if (log.currentKwh != null || log.currentKvah != null)
                       Padding(
                         padding: const EdgeInsets.only(bottom: 8),
@@ -997,22 +1153,29 @@ class _ReadingHistoryPageState extends State<ReadingHistoryPage> {
                         ],
                       ),
                     ),
-                    if ((log.exportKwh ?? 0) > 0 || (log.generationKwh ?? 0) > 0)
+                    if ((!showSolarEdit &&
+                            ((log.exportKwh ?? 0) > 0 ||
+                                (log.generationKwh ?? 0) > 0)) ||
+                        (!showTurbineEdit &&
+                            ((log.turbineKwh ?? 0) > 0 ||
+                                (log.turbineExportKwh ?? 0) > 0)))
                       Padding(
                         padding: const EdgeInsets.only(bottom: 8),
                         child: Row(
                           children: [
                             Expanded(
                               child: _readonlyField(
-                                'Export kWh',
-                                (log.exportKwh ?? 0).toStringAsFixed(2),
+                                'Export / Gen kWh',
+                                '${(log.exportKwh ?? 0).toStringAsFixed(2)} / '
+                                '${(log.generationKwh ?? 0).toStringAsFixed(2)}',
                               ),
                             ),
                             const SizedBox(width: 12),
                             Expanded(
                               child: _readonlyField(
-                                'Gen kWh',
-                                (log.generationKwh ?? 0).toStringAsFixed(2),
+                                'Turbine Gen / Exp',
+                                '${log.turbineKwh?.toStringAsFixed(2) ?? '-'} / '
+                                '${log.turbineExportKwh?.toStringAsFixed(2) ?? '-'}',
                               ),
                             ),
                           ],
@@ -1097,6 +1260,21 @@ class _ReadingHistoryPageState extends State<ReadingHistoryPage> {
                     isSynced: log.isSynced,
                     multiplyingFactor: log.multiplyingFactor,
                     mdValues: mdValues ?? log.mdValues,
+                    exportKwh: showSolarEdit
+                        ? double.tryParse(exportKwhCtrl.text.trim())
+                        : log.exportKwh,
+                    exportKvah: showSolarEdit
+                        ? double.tryParse(exportKvahCtrl.text.trim())
+                        : log.exportKvah,
+                    generationKwh: showSolarEdit
+                        ? double.tryParse(generationKwhCtrl.text.trim())
+                        : log.generationKwh,
+                    turbineKwh: showTurbineEdit
+                        ? double.tryParse(turbineKwhCtrl.text.trim())
+                        : log.turbineKwh,
+                    turbineExportKwh: showTurbineEdit
+                        ? double.tryParse(turbineExportKwhCtrl.text.trim())
+                        : log.turbineExportKwh,
                   );
                   Navigator.pop(dialogCtx);
                   try {

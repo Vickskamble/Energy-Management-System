@@ -655,13 +655,24 @@ class _DashboardContentState extends State<_DashboardContent> {
   }
 
   bool get _hasSolarData =>
-      _selectedLogs.any((l) => (l.generationKwh ?? 0) > 0);
+      AppConfig.hasSolar && _selectedLogs.any((l) => (l.generationKwh ?? 0) > 0);
 
   double get _totalGeneration =>
       _selectedLogs.fold(0.0, (s, l) => s + (l.generationKwh ?? 0));
 
   double get _totalExport =>
       _selectedLogs.fold(0.0, (s, l) => s + (l.exportKwh ?? 0));
+
+  bool get _hasTurbineData =>
+      AppConfig.hasTurbine &&
+      _selectedLogs.any((l) =>
+          (l.turbineKwh ?? 0) > 0 || (l.turbineExportKwh ?? 0) > 0);
+
+  double get _totalTurbineGeneration =>
+      _selectedLogs.fold(0.0, (s, l) => s + (l.turbineKwh ?? 0));
+
+  double get _totalTurbineExport =>
+      _selectedLogs.fold(0.0, (s, l) => s + (l.turbineExportKwh ?? 0));
 
   double get _solarSelfConsumptionPct {
     final gen = _totalGeneration;
@@ -1158,6 +1169,17 @@ class _DashboardContentState extends State<_DashboardContent> {
                   pct: _gridIndependencePct.clamp(0, 100),
                   badgeNew: true,
                 ),
+              if (_hasTurbineData)
+                TrialKpiCard(
+                  title: 'Turbine generation',
+                  value: '${_totalTurbineGeneration.round()} kWh',
+                  sub: _totalTurbineExport > 0
+                      ? 'export ${_totalTurbineExport.round()} · wind/small-hydro output'
+                      : 'wind / small-hydro output',
+                  color: const Color(0xFF0EA5E9),
+                  pct: _gridIndependencePct.clamp(0, 100),
+                  badgeNew: true,
+                ),
             ],
           ),
           const SizedBox(height: AppSpacing.lg),
@@ -1167,6 +1189,10 @@ class _DashboardContentState extends State<_DashboardContent> {
 
           if (_hasSolarData) ...[
             _buildSolarSummaryCard(),
+            const SizedBox(height: AppSpacing.lg),
+          ],
+          if (_hasTurbineData) ...[
+            _buildTurbineSummaryCard(),
             const SizedBox(height: AppSpacing.lg),
           ],
 
@@ -1503,6 +1529,94 @@ class _DashboardContentState extends State<_DashboardContent> {
                 ],
               );
             },
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildTurbineSummaryCard() {
+    final generation = _totalTurbineGeneration;
+    if (generation <= 0) return const SizedBox.shrink();
+    final totalUnits = _breakdown?.totalUnits ?? 0;
+    final unitCost = totalUnits > 0
+        ? (_breakdown?.netBill ?? 0) / totalUnits
+        : 0.0;
+    final savedAmount = generation * unitCost;
+
+    return AppCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(
+                Icons.air,
+                size: 18,
+                color: Color(0xFF0EA5E9),
+              ),
+              const SizedBox(width: 8),
+              const Text(
+                'Turbine Generation',
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              const Spacer(),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 8,
+                  vertical: 2,
+                ),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF0EA5E9).withValues(alpha: 0.1),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: const Text(
+                  'LIVE',
+                  style: TextStyle(
+                    fontSize: 10,
+                    color: Color(0xFF0EA5E9),
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              _turbineStat('Generation', '${generation.round()} kWh', const Color(0xFF0EA5E9)),
+              _turbineStat('Net Offset', '${(savedAmount / unitCost.clamp(0.0001, double.infinity)).round()} kWh', AppColors.primary),
+              _turbineStat('Est. Savings', _money(savedAmount), AppColors.success),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _turbineStat(String label, String value, Color color) {
+    return Expanded(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            label,
+            style: TextStyle(
+              fontSize: 11,
+              color: Theme.of(context).textTheme.bodySmall?.color,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            value,
+            style: TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.w700,
+              color: color,
+            ),
           ),
         ],
       ),

@@ -28,7 +28,7 @@ EnergyLogEntity log({
     );
 
 Future<Uint8List> buildFull({required List<EnergyLogEntity> logs}) async {
-  final doc = PdfReportService.buildDocument(
+  final doc = await PdfReportService.buildDocument(
     logs: logs,
     title: 'Energy Management Report',
     subtitle: '${logs.length} reading(s)',

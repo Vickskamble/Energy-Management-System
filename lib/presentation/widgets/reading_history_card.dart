@@ -44,6 +44,16 @@ class ReadingHistoryCard extends StatelessWidget {
         ? log.powerFactor
         : (log.kvah > 0 ? (log.kwh / log.kvah).clamp(0.0, 1.0) : 0.0);
 
+    final hasSolar = log.generationKwh != null || log.exportKwh != null;
+    final hasTurbine = log.turbineKwh != null || log.turbineExportKwh != null;
+    final typeLabel = hasSolar && hasTurbine
+        ? 'Solar + Turbine'
+        : hasSolar
+        ? 'Solar'
+        : hasTurbine
+        ? 'Turbine'
+        : 'Grid';
+
     final fields = <_CardField>[
       _CardField('kWh', (log.kwh * mf).toStringAsFixed(2)),
       _CardField('kVAh', (log.kvah * mf).toStringAsFixed(2)),
@@ -75,6 +85,26 @@ class ReadingHistoryCard extends StatelessWidget {
       _CardField('Cur kVAh', log.currentKvah?.toStringAsFixed(1) ?? '-'),
       _CardField('MF', '${_trimNumber(mf)}x'),
       _CardField('Bill (Rs)', log.estimatedBill.toStringAsFixed(2)),
+      if (hasSolar) ...[
+        _CardField(
+          'Solar gen kWh',
+          log.generationKwh?.toStringAsFixed(2) ?? '-',
+        ),
+        _CardField(
+          'Solar export kWh',
+          log.exportKwh?.toStringAsFixed(2) ?? '-',
+        ),
+      ],
+      if (hasTurbine) ...[
+        _CardField(
+          'Turbine gen kWh',
+          log.turbineKwh?.toStringAsFixed(2) ?? '-',
+        ),
+        _CardField(
+          'Turbine export kWh',
+          log.turbineExportKwh?.toStringAsFixed(2) ?? '-',
+        ),
+      ],
     ];
 
     return ClipRRect(
@@ -92,7 +122,7 @@ class ReadingHistoryCard extends StatelessWidget {
                 onTap: onTap,
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(14, 10, 6, 12),
-                  child: _cardBody(context, dim, fields, issue, alert),
+                  child: _cardBody(context, dim, fields, typeLabel, issue, alert),
                 ),
               ),
             ),
@@ -114,6 +144,7 @@ class ReadingHistoryCard extends StatelessWidget {
     BuildContext context,
     Color dim,
     List<_CardField> fields,
+    String typeLabel,
     bool issue,
     bool alert,
   ) {
@@ -141,6 +172,8 @@ class ReadingHistoryCard extends StatelessWidget {
                     log.meterName,
                     style: TextStyle(fontSize: 12, color: dim),
                   ),
+                  const SizedBox(height: 4),
+                  _typePill(typeLabel),
                 ],
               ),
             ),
@@ -207,6 +240,31 @@ class ReadingHistoryCard extends StatelessWidget {
 
   static Color _borderColor(bool isDark) =>
       isDark ? AppColors.borderDark : AppColors.borderLight;
+
+  static Widget _typePill(String typeLabel) {
+    final Color fg;
+    switch (typeLabel) {
+      case 'Solar':
+        fg = AppColors.success;
+      case 'Turbine':
+        fg = const Color(0xFF0EA5E9);
+      case 'Solar + Turbine':
+        fg = AppColors.warning;
+      default:
+        fg = AppColors.primary;
+    }
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+      decoration: BoxDecoration(
+        color: fg.withValues(alpha: 0.1),
+        borderRadius: BorderRadius.circular(6),
+      ),
+      child: Text(
+        typeLabel,
+        style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: fg),
+      ),
+    );
+  }
 
   static String _signed(double? value) => value == null
       ? '—'

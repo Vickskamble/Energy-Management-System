@@ -30,6 +30,14 @@ class EnergyLogEntity {
   /// May exceed [exportKwh] when some generation is self-consumed.
   final double? generationKwh;
 
+  /// Turbine generation in kWh — raw meter diff, before MF.
+  /// Subtracted from import for net billing (same as solar export).
+  final double? turbineKwh;
+
+  /// Turbine export in kWh — units fed back to grid, before MF.
+  /// Subtracted from import for net billing (same as solar export).
+  final double? turbineExportKwh;
+
   final double energyCharges;
   final double demandCharges;
   final double facCharges;
@@ -73,6 +81,8 @@ class EnergyLogEntity {
     this.exportKwh,
     this.exportKvah,
     this.generationKwh,
+    this.turbineKwh,
+    this.turbineExportKwh,
     this.energyCharges = 0,
     this.demandCharges = 0,
     this.facCharges = 0,
@@ -109,6 +119,8 @@ class EnergyLogEntity {
     double? exportKwh,
     double? exportKvah,
     double? generationKwh,
+    double? turbineKwh,
+    double? turbineExportKwh,
     double? multiplyingFactor,
     double? energyCharges,
     double? demandCharges,
@@ -144,6 +156,8 @@ class EnergyLogEntity {
       exportKwh: exportKwh ?? this.exportKwh,
       exportKvah: exportKvah ?? this.exportKvah,
       generationKwh: generationKwh ?? this.generationKwh,
+      turbineKwh: turbineKwh ?? this.turbineKwh,
+      turbineExportKwh: turbineExportKwh ?? this.turbineExportKwh,
       energyCharges: energyCharges ?? this.energyCharges,
       demandCharges: demandCharges ?? this.demandCharges,
       facCharges: facCharges ?? this.facCharges,

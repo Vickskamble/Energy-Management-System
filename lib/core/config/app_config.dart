@@ -10,7 +10,7 @@ class AppConfig {
   AppConfig._();
 
   /// Current app version, shown in Settings > System. Keep in sync with pubspec.
-  static const String appVersion = '1.2.4';
+  static const String appVersion = '1.2.7';
 
   static double _tariffPerUnit = AppConstants.tariffPerUnit;
   static double _demandChargePerKva = AppConstants.demandChargePerKva;
@@ -289,6 +289,26 @@ class AppConfig {
   /// stored in user_settings.data['use_multi_md'].
   static bool useMultiMd = false;
 
+  /// Energy sources selected in the mandatory industry profile.
+  /// One of: 'none' | 'solar' | 'turbine' | 'solar+turbine'.
+  static String energySources = 'none';
+
+  /// Client's company / business name (from the industry profile). Shown in
+  /// the app header, reports and PDF exports.
+  static String companyName = '';
+
+  /// MD mode selected in the industry profile: 'single' | 'multi'.
+  static String mdMode = 'single';
+
+  /// True once the user has completed the mandatory industry profile.
+  static bool hasIndustryProfile = false;
+
+  static bool get hasSolar =>
+      energySources == 'solar' || energySources == 'solar+turbine';
+  static bool get hasTurbine =>
+      energySources == 'turbine' || energySources == 'solar+turbine';
+  static bool get isMultiMdMode => mdMode == 'multi';
+
   /// Per-month FAC rates (₹/unit) — keyed "YYYY-MM". Falls back to
   /// [facRatePerUnit] for months without an explicit rate.
   static Map<String, double> _facRatesByMonth = {};
@@ -325,6 +345,38 @@ class AppConfig {
     _todZoneSharesWinter = Map.of(preset.todZoneSharesWinter);
     _contractDemandKva = preset.defaultContractDemand;
     return preset;
+  }
+
+  /// Applies a completed industry profile: sets energy-source & MD-mode state
+  /// and auto-applies the tariff preset matching the chosen category/version.
+  static void applyIndustryProfile({
+    required String energySources,
+    required String mdMode,
+    String? companyName,
+    String? tariffCategory,
+    String? tariffVersion,
+    double? contractDemandKva,
+  }) {
+    AppConfig.energySources = energySources;
+    AppConfig.companyName = companyName ?? '';
+    AppConfig.mdMode = mdMode;
+    AppConfig.hasIndustryProfile = true;
+    AppConfig.useMultiMd = mdMode == 'multi';
+    if (tariffCategory != null && tariffCategory.isNotEmpty) {
+      final version = tariffVersion == 'fy2526'
+          ? TariffVersion.fy2526
+          : TariffVersion.fy2627;
+      final category = TariffCategory.values.firstWhere(
+        (c) => c.id == tariffCategory,
+        orElse: () => TariffCategory.htIndustrial,
+      );
+      applyTariffPreset(category, version);
+    }
+    // The client's own sanctioned contract demand (entered in the profile)
+    // is authoritative and overrides the preset's default.
+    if (contractDemandKva != null && contractDemandKva > 0) {
+      AppConfig.contractDemandKva = contractDemandKva;
+    }
   }
 
   static void reset() {

@@ -37,6 +37,8 @@ sealed class EnergyEvent with _$EnergyEvent {
     double? exportKwh,
     double? exportKvah,
     double? generationKwh,
+    double? turbineKwh,
+    double? turbineExportKwh,
     List<double>? mdValues,
   }) = SubmitManualReadingForm;
 }

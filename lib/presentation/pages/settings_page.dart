@@ -17,6 +17,7 @@ import '../../data/repositories/meter_repository.dart';
 import '../auth_bloc/auth_bloc.dart';
 import '../bloc/energy_bloc.dart';
 import '../bloc/energy_event.dart';
+import 'industry_profile_page.dart';
 
 class SettingsScreen extends StatefulWidget {
   final VoidCallback? onToggleTheme;
@@ -288,6 +289,30 @@ class _SettingsScreenState extends State<SettingsScreen>
                 'PowerEMS Inc.',
               ),
               const Divider(),
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.factory_outlined,
+                    size: 20, color: AppColors.primary),
+                title: const Text(
+                  'Industry Profile',
+                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
+                ),
+                subtitle: Text(
+                  'Energy sources: ${AppConfig.energySources.replaceAll('+', ' + ')} · '
+                  'MD: ${AppConfig.isMultiMdMode ? 'Multi' : 'Single'}',
+                  style: const TextStyle(fontSize: 12),
+                ),
+                trailing: const Icon(Icons.chevron_right, size: 20),
+                onTap: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => const IndustryProfilePage(
+                      isEditMode: true,
+                    ),
+                  ),
+                ),
+              ),
+              const Divider(),
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 8),
                 child: Column(
@@ -551,7 +576,7 @@ class _SettingsScreenState extends State<SettingsScreen>
         facRatePerUnit: double.parse(_facCtrl.text.trim()),
         wheelingChargePerUnit: double.parse(_wheelingCtrl.text.trim()),
         electricityDutyPerUnit: AppConfig.electricityDutyPerUnit,
-        taxPerUnit: double.parse(_taxCtrl.text.trim()),
+        taxPerUnit: AppConfig.taxPerUnit,
         subsidyPercent: double.parse(_subsidyCtrl.text.trim()),
         contractDemandKva: double.parse(_mdCtrl.text.trim()),
         precedingDemandKva: [

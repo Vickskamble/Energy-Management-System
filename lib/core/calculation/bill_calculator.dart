@@ -78,6 +78,8 @@ class BillCalculator {
     double totalKvah = 0;
     double totalExportKwh = 0;
     double totalGenerationKwh = 0;
+    double totalTurbineKwh = 0;
+    double totalTurbineExportKwh = 0;
     double peakMd = 0;
 
     for (final log in logs) {
@@ -94,6 +96,14 @@ class BillCalculator {
       }
       if (log.generationKwh != null && log.generationKwh! > 0) {
         totalGenerationKwh += log.generationKwh! * log.multiplyingFactor;
+      }
+      // Turbine: accumulate generation (MF-adjusted).
+      if (log.turbineKwh != null && log.turbineKwh! > 0) {
+        totalTurbineKwh += log.turbineKwh! * log.multiplyingFactor;
+      }
+      // Turbine: accumulate export to grid (MF-adjusted).
+      if (log.turbineExportKwh != null && log.turbineExportKwh! > 0) {
+        totalTurbineExportKwh += log.turbineExportKwh! * log.multiplyingFactor;
       }
 
       final actualMd = log.mdRecorded * log.multiplyingFactor;
@@ -119,7 +129,18 @@ class BillCalculator {
       final exportUnits = log.exportKwh != null && log.exportKwh! > 0
           ? log.exportKwh! * log.multiplyingFactor
           : 0.0;
-      totalUnits += (importUnits - exportUnits).clamp(0.0, double.infinity);
+      // Turbine net billing: subtract generation from import (same as solar export).
+      final turbineUnits = log.turbineKwh != null && log.turbineKwh! > 0
+          ? log.turbineKwh! * log.multiplyingFactor
+          : 0.0;
+      // Turbine export: subtract units fed back to grid (same as solar export).
+      final turbineExportUnits =
+          log.turbineExportKwh != null && log.turbineExportKwh! > 0
+          ? log.turbineExportKwh! * log.multiplyingFactor
+          : 0.0;
+      totalUnits +=
+          (importUnits - exportUnits - turbineUnits - turbineExportUnits)
+              .clamp(0.0, double.infinity);
     }
     final billingDemand = EnergyCalculator.calculateBillingDemand(
       peakMd,
@@ -342,6 +363,9 @@ class BillCalculator {
       totalExportKwh: (totalExportKwh * 100).roundToDouble() / 100,
       totalGenerationKwh:
           (totalGenerationKwh * 100).roundToDouble() / 100,
+      totalTurbineKwh: (totalTurbineKwh * 100).roundToDouble() / 100,
+      totalTurbineExportKwh:
+          (totalTurbineExportKwh * 100).roundToDouble() / 100,
       payableEarly: payable(payableEarlyBase),
       payableAfterDpc: payable(payableAfterDpcBase),
     );
@@ -545,6 +569,7 @@ class BillCalculator {
       averageUnitCost: 0,
       totalExportKwh: 0,
       totalGenerationKwh: 0,
+      totalTurbineKwh: 0,
     );
   }
 }
